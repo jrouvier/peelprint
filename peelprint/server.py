@@ -16,6 +16,7 @@ import logging
 import secrets
 import signal
 import socket
+import socketserver
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -694,6 +695,15 @@ class PeelPrintServer(ThreadingHTTPServer):
         self.large_bodies = threading.BoundedSemaphore(LARGE_BODY_SLOTS)
         self._refused_hosts: set[str] = set()
         super().__init__(address, Handler)
+
+    def server_bind(self) -> None:
+        # HTTPServer.server_bind() calls socket.getfqdn() on the bind address: a
+        # reverse DNS lookup that can stall start-up (it did on GitHub's macOS
+        # runners). Nothing here uses server_name, so skip the lookup.
+        socketserver.TCPServer.server_bind(self)
+        host, port = self.server_address[:2]
+        self.server_name = str(host)
+        self.server_port = port
 
     def _add_fqdn(self) -> None:
         try:

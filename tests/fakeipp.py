@@ -33,6 +33,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from socketserver import TCPServer
 from typing import Any
 
 from peelprint import ipp, pwgraster
@@ -101,6 +102,16 @@ def load_ipp_fixture(path: Path) -> list[Attribute]:
         raise ValueError(f"{path} holds no printer attributes")
     return group.attributes
 
+
+
+class _Server(ThreadingHTTPServer):
+    """ThreadingHTTPServer without the reverse DNS lookup in server_bind()."""
+
+    def server_bind(self) -> None:
+        TCPServer.server_bind(self)
+        host, port = self.server_address[:2]
+        self.server_name = str(host)
+        self.server_port = port
 
 @dataclass
 class FakeJob:
@@ -218,7 +229,7 @@ class FakeIppServer:
             def log_message(self, format: str, *args: Any) -> None:
                 pass
 
-        self.httpd = ThreadingHTTPServer((host, port), Handler)
+        self.httpd = _Server((host, port), Handler)
         self.httpd.daemon_threads = True
         self.host = host
         self.port = self.httpd.server_address[1]
