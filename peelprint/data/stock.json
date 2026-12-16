@@ -1,0 +1,414 @@
+{
+  "version": 1,
+  "about": [
+    "PeelPrint label stock catalog. Printers report media as bare dimensions; this",
+    "file maps those dimensions back to product names (DESIGN.md, D4).",
+    "width_mm is measured across the roll (the print head) and height_mm along the",
+    "feed direction. 'length' is 'fixed' for die-cut labels and 'auto' for continuous",
+    "rolls, whose height_mm is null; continuous stock is listed but not yet matched.",
+    "match_sizes lists other sizes that identify the stock: page sizes a printer driver",
+    "is known to report for it, or an alternate published figure, when those differ from",
+    "width_mm/height_mm by more than the 0.5 mm matching tolerance.",
+    "Add stock by pull request. Use the manufacturer's published dimensions."
+  ],
+  "stock": [
+    {
+      "id": "dymo-30252",
+      "vendor": "DYMO",
+      "part": "30252",
+      "name": "Address",
+      "size": "1-1/8″ × 3-1/2″",
+      "width_mm": 28.57,
+      "height_mm": 88.9,
+      "length": "fixed",
+      "shape": "rect",
+      "match_sizes": [
+        [27.86, 88.9]
+      ]
+    },
+    {
+      "id": "dymo-30320",
+      "vendor": "DYMO",
+      "part": "30320",
+      "name": "Address",
+      "size": "1-1/8″ × 3-1/2″",
+      "width_mm": 28.57,
+      "height_mm": 88.9,
+      "length": "fixed",
+      "shape": "rect",
+      "match_sizes": [
+        [27.86, 88.9]
+      ]
+    },
+    {
+      "id": "dymo-30256",
+      "vendor": "DYMO",
+      "part": "30256",
+      "name": "Shipping",
+      "size": "2-5/16″ × 4″",
+      "width_mm": 58.74,
+      "height_mm": 101.6,
+      "length": "fixed",
+      "shape": "rect"
+    },
+    {
+      "id": "dymo-30321",
+      "vendor": "DYMO",
+      "part": "30321",
+      "name": "Large Address",
+      "size": "1-4/10″ × 3-1/2″",
+      "width_mm": 35.56,
+      "height_mm": 88.9,
+      "length": "fixed",
+      "shape": "rect"
+    },
+    {
+      "id": "dymo-30323",
+      "vendor": "DYMO",
+      "part": "30323",
+      "name": "Shipping",
+      "size": "2-1/8″ × 4″",
+      "width_mm": 53.97,
+      "height_mm": 101.6,
+      "length": "fixed",
+      "shape": "rect",
+      "match_sizes": [
+        [54.02, 100.84]
+      ]
+    },
+    {
+      "id": "dymo-30324",
+      "vendor": "DYMO",
+      "part": "30324",
+      "name": "Diskette",
+      "size": "2-1/8″ × 2-3/4″",
+      "width_mm": 53.97,
+      "height_mm": 69.85,
+      "length": "fixed",
+      "shape": "rect"
+    },
+    {
+      "id": "dymo-30327",
+      "vendor": "DYMO",
+      "part": "30327",
+      "name": "File Folder",
+      "size": "9/16″ × 3-7/16″",
+      "width_mm": 14.29,
+      "height_mm": 87.31,
+      "length": "fixed",
+      "shape": "rect"
+    },
+    {
+      "id": "dymo-30330",
+      "vendor": "DYMO",
+      "part": "30330",
+      "name": "Return Address",
+      "size": "3/4″ × 2″",
+      "width_mm": 19.05,
+      "height_mm": 50.8,
+      "length": "fixed",
+      "shape": "rect"
+    },
+    {
+      "id": "dymo-30332",
+      "vendor": "DYMO",
+      "part": "30332",
+      "name": "Multi-Purpose",
+      "size": "1″ × 1″",
+      "width_mm": 25.4,
+      "height_mm": 25.4,
+      "length": "fixed",
+      "shape": "rect"
+    },
+    {
+      "id": "dymo-30334",
+      "vendor": "DYMO",
+      "part": "30334",
+      "name": "Multi-Purpose",
+      "size": "2-1/4″ × 1-1/4″",
+      "width_mm": 57.15,
+      "height_mm": 31.75,
+      "length": "fixed",
+      "shape": "rect"
+    },
+    {
+      "id": "dymo-30336",
+      "vendor": "DYMO",
+      "part": "30336",
+      "name": "Multi-Purpose",
+      "size": "1″ × 2-1/8″",
+      "width_mm": 25.4,
+      "height_mm": 53.97,
+      "length": "fixed",
+      "shape": "rect"
+    },
+    {
+      "id": "dymo-30346",
+      "vendor": "DYMO",
+      "part": "30346",
+      "name": "Library Barcode",
+      "size": "1/2″ × 1-7/8″",
+      "width_mm": 12.7,
+      "height_mm": 47.62,
+      "length": "fixed",
+      "shape": "rect"
+    },
+    {
+      "id": "dymo-30347",
+      "vendor": "DYMO",
+      "part": "30347",
+      "name": "Book Spine",
+      "size": "1″ × 1-1/2″",
+      "width_mm": 25.4,
+      "height_mm": 38.1,
+      "length": "fixed",
+      "shape": "rect"
+    },
+    {
+      "id": "dymo-30364",
+      "vendor": "DYMO",
+      "part": "30364",
+      "name": "Name Badge",
+      "size": "2-1/4″ × 4″",
+      "width_mm": 57.15,
+      "height_mm": 101.6,
+      "length": "fixed",
+      "shape": "rect"
+    },
+    {
+      "id": "dymo-30374",
+      "vendor": "DYMO",
+      "part": "30374",
+      "name": "Appointment / Business Card",
+      "size": "2″ × 3-1/2″",
+      "width_mm": 50.8,
+      "height_mm": 88.9,
+      "length": "fixed",
+      "shape": "rect"
+    },
+    {
+      "id": "dymo-30383",
+      "vendor": "DYMO",
+      "part": "30383",
+      "name": "PC Postage 3-Part",
+      "size": "2-1/4″ × 7″",
+      "width_mm": 57.15,
+      "height_mm": 177.8,
+      "length": "fixed",
+      "shape": "rect"
+    },
+    {
+      "id": "dymo-99010",
+      "vendor": "DYMO",
+      "part": "99010",
+      "name": "Standard Address",
+      "size": "28 × 89 mm",
+      "width_mm": 28,
+      "height_mm": 89,
+      "length": "fixed",
+      "shape": "rect"
+    },
+    {
+      "id": "dymo-99012",
+      "vendor": "DYMO",
+      "part": "99012",
+      "name": "Large Address",
+      "size": "36 × 89 mm",
+      "width_mm": 36,
+      "height_mm": 89,
+      "length": "fixed",
+      "shape": "rect"
+    },
+    {
+      "id": "dymo-99014",
+      "vendor": "DYMO",
+      "part": "99014",
+      "name": "Shipping / Name Badge",
+      "size": "54 × 101 mm",
+      "width_mm": 54,
+      "height_mm": 101,
+      "length": "fixed",
+      "shape": "rect"
+    },
+    {
+      "id": "dymo-s0722550",
+      "vendor": "DYMO",
+      "part": "S0722550",
+      "name": "Multi-Purpose (11355)",
+      "size": "19 × 51 mm",
+      "width_mm": 19,
+      "height_mm": 51,
+      "length": "fixed",
+      "shape": "rect"
+    },
+    {
+      "id": "dymo-1744907",
+      "vendor": "DYMO",
+      "part": "1744907",
+      "name": "4XL Shipping",
+      "size": "4″ × 6″",
+      "width_mm": 104,
+      "height_mm": 159,
+      "length": "fixed",
+      "shape": "rect",
+      "note": "DYMO publishes this 4″ × 6″ label as 104 × 159 mm (with liner); the printable label is 4″ × 6″.",
+      "match_sizes": [
+        [101.6, 152.4]
+      ]
+    },
+    {
+      "id": "brother-dk-1201",
+      "vendor": "Brother",
+      "part": "DK-1201",
+      "name": "Standard Address",
+      "size": "29 × 90 mm",
+      "width_mm": 29,
+      "height_mm": 90,
+      "length": "fixed",
+      "shape": "rect"
+    },
+    {
+      "id": "brother-dk-1202",
+      "vendor": "Brother",
+      "part": "DK-1202",
+      "name": "Shipping",
+      "size": "62 × 100 mm",
+      "width_mm": 62,
+      "height_mm": 100,
+      "length": "fixed",
+      "shape": "rect"
+    },
+    {
+      "id": "brother-dk-1203",
+      "vendor": "Brother",
+      "part": "DK-1203",
+      "name": "File Folder",
+      "size": "17 × 87 mm",
+      "width_mm": 17,
+      "height_mm": 87,
+      "length": "fixed",
+      "shape": "rect"
+    },
+    {
+      "id": "brother-dk-1204",
+      "vendor": "Brother",
+      "part": "DK-1204",
+      "name": "Multi-Purpose",
+      "size": "17 × 54 mm",
+      "width_mm": 17,
+      "height_mm": 54,
+      "length": "fixed",
+      "shape": "rect"
+    },
+    {
+      "id": "brother-dk-1208",
+      "vendor": "Brother",
+      "part": "DK-1208",
+      "name": "Large Address",
+      "size": "38 × 90 mm",
+      "width_mm": 38,
+      "height_mm": 90,
+      "length": "fixed",
+      "shape": "rect"
+    },
+    {
+      "id": "brother-dk-1209",
+      "vendor": "Brother",
+      "part": "DK-1209",
+      "name": "Small Address",
+      "size": "29 × 62 mm",
+      "width_mm": 29,
+      "height_mm": 62,
+      "length": "fixed",
+      "shape": "rect"
+    },
+    {
+      "id": "brother-dk-1221",
+      "vendor": "Brother",
+      "part": "DK-1221",
+      "name": "Square",
+      "size": "23 × 23 mm",
+      "width_mm": 23,
+      "height_mm": 23,
+      "length": "fixed",
+      "shape": "rect"
+    },
+    {
+      "id": "brother-dk-2205",
+      "vendor": "Brother",
+      "part": "DK-2205",
+      "name": "Continuous Paper Tape",
+      "size": "62 mm continuous",
+      "width_mm": 62,
+      "height_mm": null,
+      "length": "auto",
+      "shape": "rect"
+    },
+    {
+      "id": "brother-dk-2210",
+      "vendor": "Brother",
+      "part": "DK-2210",
+      "name": "Continuous Paper Tape",
+      "size": "29 mm continuous",
+      "width_mm": 29,
+      "height_mm": null,
+      "length": "auto",
+      "shape": "rect"
+    },
+    {
+      "id": "brother-dk-2251",
+      "vendor": "Brother",
+      "part": "DK-2251",
+      "name": "Continuous Paper Tape, Black/Red",
+      "size": "62 mm continuous",
+      "width_mm": 62,
+      "height_mm": null,
+      "length": "auto",
+      "shape": "rect"
+    },
+    {
+      "id": "generic-4x6",
+      "vendor": "Generic",
+      "part": "",
+      "name": "Direct Thermal Shipping",
+      "size": "4″ × 6″",
+      "width_mm": 101.6,
+      "height_mm": 152.4,
+      "length": "fixed",
+      "shape": "rect"
+    },
+    {
+      "id": "generic-2x1",
+      "vendor": "Generic",
+      "part": "",
+      "name": "Direct Thermal",
+      "size": "2″ × 1″",
+      "width_mm": 50.8,
+      "height_mm": 25.4,
+      "length": "fixed",
+      "shape": "rect"
+    },
+    {
+      "id": "generic-2.25x1.25",
+      "vendor": "Generic",
+      "part": "",
+      "name": "Direct Thermal",
+      "size": "2-1/4″ × 1-1/4″",
+      "width_mm": 57.15,
+      "height_mm": 31.75,
+      "length": "fixed",
+      "shape": "rect"
+    },
+    {
+      "id": "generic-1x1",
+      "vendor": "Generic",
+      "part": "",
+      "name": "Direct Thermal",
+      "size": "1″ × 1″",
+      "width_mm": 25.4,
+      "height_mm": 25.4,
+      "length": "fixed",
+      "shape": "rect"
+    }
+  ]
+}

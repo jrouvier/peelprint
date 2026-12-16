@@ -56,7 +56,7 @@ Status: design approved, implementation not started.
 │ Editor UI (vanilla JS, ES modules)       │  JSON  │ HTTP API + static files                          │
 │ Renderer: template JSON + vars → canvas  │ ─────▶ │ Template store (JSON files on disk)              │
 │ → 1-bit bitmap at printer dpi            │        │ Printer registry (config + IPP discovery)        │
-│ Preview = the exact bitmap that prints   │        │ PDF wrapper: bitmap → 1-page PDF at media size   │
+│ Preview = the exact bitmap that prints   │        │ Document writer: bitmap → PDF or PWG raster      │
 └──────────────────────────────────────────┘        │ IPP client: Get-Printer-Attributes, Print-Job,   │
                                                     │             Get-Jobs                             │
                                                     └───────────────────────┬──────────────────────────┘
@@ -73,8 +73,8 @@ Status: design approved, implementation not started.
 The browser renders the label onto a `<canvas>` at the printer's native
 resolution (for example 300 dpi). It then converts the result to 1-bit
 (threshold for text and vector shapes, a dither for photos) and uploads it.
-The server wraps that bitmap in a one-page PDF of the exact media size and
-submits it.
+The server wraps that bitmap in a one-page document of the exact media size
+(PDF or PWG raster, see D5) and submits it.
 - Why: the preview is pixel-identical to the output. The server needs no fonts,
   no image libraries and no rendering stack. Barcodes are rendered at exact
   module widths in device pixels, so they scan reliably.
@@ -109,6 +109,8 @@ Get-Printer-Attributes. From the result, read:
 - `media-default`
 - `printer-resolution-supported` and `printer-resolution-default`
 - `document-format-supported`
+- `pwg-raster-document-type-supported` and
+  `pwg-raster-document-resolution-supported`
 - `printer-state` and `printer-state-reasons`
 
 The sizes are matched against a bundled **label stock catalog**
@@ -131,12 +133,40 @@ dimensions within ±0.5 mm. Unmatched sizes show their dimensions.
   is a later-phase item. Design the size model so a label can have a "length:
   auto/fixed" property, but don't build it in v1.
 
-**D5. Printing submits a PDF, plus a per-printer fallback.** Send
-`application/pdf` when the printer lists it in `document-format-supported`,
-which every CUPS queue does. If it doesn't, send `image/pwg-raster` (PWG 5102.4).
-Since we already have a 1-bit or 8-bit bitmap, writing PWG raster is simple
-(about 100 lines). In v1, implement PDF and stub raster with a clear error;
-raster is a later item (M6).
+**D5. Printing submits a PDF or PWG raster, chosen per printer.** Both writers
+are built in M1. Each printer has a `format` setting:
+- `auto` (default): send `application/pdf` when the printer lists it in
+  `document-format-supported`, which every CUPS queue does. Otherwise send
+  `image/pwg-raster`.
+- `pdf` or `pwg-raster`: force that format. Refuse with a clear error if the
+  printer doesn't advertise it.
+
+Why both:
+- PDF is accepted by every CUPS queue and carries the physical page size, but
+  CUPS rasterises it again (`pdftopdf`, then Ghostscript or Poppler) before the
+  driver sees it. The output matches the preview only if that chain maps the
+  bitmap 1:1. To give it the best chance, set the MediaBox to exactly
+  `px × 72 / dpi`, place the image to cover it exactly, and send
+  `print-scaling=none`.
+- PWG raster (PWG 5102.4) carries the bitmap itself, so nothing is re-rendered.
+  It is the required format for IPP Everywhere printers, where PDF is optional.
+  Since we already have a 1-bit or 8-bit bitmap, writing it is simple (about
+  100 lines). Use `black_1` when `pwg-raster-document-type-supported` lists it,
+  otherwise `sgray_8`.
+
+A 1-bit bitmap is written into the PDF as a stencil mask (`/ImageMask true`,
+painted black), not as a 1-bit `/DeviceGray` image. Poppler smooths small
+images even with `/Interpolate false`, which turns 1-pixel lines grey; it never
+smooths a stencil mask. An 8-bit (`gray8`) bitmap has to stay an image, so it
+is not guaranteed to survive a Poppler chain 1:1.
+
+The M1 hardware check prints a pixel-exactness pattern (1-pixel lines and a
+checkerboard) in both formats. **Result (2026-12-15, DYMO LabelWriter 450
+Turbo, CUPS with `printer-driver-dymo`, 30323 stock):** the queue accepts both
+formats, and the PDF and PWG raster prints are indistinguishable, with 1-pixel
+lines and checkerboards resolved in both. So `auto` keeps preferring PDF. If
+another queue is found where PDF is not 1:1, set `format = "pwg-raster"` for
+that printer.
 - Job attributes: `media` (the keyword the printer advertised),
   `print-scaling=none`, `copies`, `job-name`, and `printer-resolution` when the
   printer supports more than one.
@@ -157,7 +187,19 @@ page orientation by a per-printer `feed_rotation` (0, 90, 180 or 270).
 Provide a **calibration print**: one label with a large arrow, the text "THIS
 EDGE OUT FIRST", and "TOP" marked. Then show a 4-way picker ("which way does
 the arrow point?") that sets `feed_rotation`. Default to 90 and let the
-calibration fix it.
+calibration fix it. The calibration label must keep everything inside the
+printer's imageable area: the DYMO does not print the first 5.4 mm of a 30323
+label, and anything placed there is clipped.
+
+**Margins are trusted, with a small inset.** CUPS raster drivers clip to the
+PPD's imageable area, so nothing in a margin ever prints. The pixel test
+pattern measures the real boundary with an edge-offset comb at each edge.
+Result on the reference DYMO (2026-12-15, 30323 stock, 300 dpi): the real
+boundary is within 2 px (0.17 mm) of the advertised one on every edge (bottom
++1, right −1, left 0, top about −1 to −2). So no per-printer margin correction
+is needed. The editor treats the advertised margins as the edge of the
+printable area and warns about objects closer than 0.5 mm to it. The reference
+DYMO's measured `feed_rotation` is 270.
 
 **D7. Storage is plain files.** It lives in `$PEELPRINT_DATA` (default
 `/var/lib/peelprint` or `~/.local/share/peelprint`):
@@ -229,7 +271,13 @@ in design orientation. The format is versioned so later changes can migrate it.
     - `{{time}}`
     - `{{n}}` (the serial counter during a batch)
     - `{{n:04}}` (zero-padded serial)
-  - Escape a literal brace as `{{{{`.
+  - Escape: `\{{` prints a literal `{{`. The backslash is special only directly
+    before `{{`; anywhere else it is an ordinary character, and a lone `{` or
+    `}` needs no escape. A literal backslash followed by a variable is written
+    `\\{{dir}}`.
+  - A `{{…}}` whose key is not defined (neither a template variable nor a
+    built-in) renders as-is, and the editor and print form show a warning. It
+    never prints blank, so a typo such as `{{iten}}` is visible in the preview.
 - Unknown keys or newer `peelprint` versions must load read-only, with a
   warning. Never silently drop data.
 
@@ -246,7 +294,7 @@ application/json` and pass the Origin/Host check (CSRF defence, §8).
 | DELETE | `/api/printers/{id}/jobs/{job}` | Cancel a job |
 | POST | `/api/printers/{id}/print` | Body: `{media, width_px, height_px, bitmap_b64, encoding: "1bit"\|"gray8", copies, job_name, template?, vars?}`. The bitmap is already in page orientation and at the printer's dpi. |
 | POST | `/api/printers/{id}/calibrate` | Print the orientation calibration label. The server renders this one itself, a simple arrow, so it works before the client knows the rotation. |
-| GET/PUT | `/api/printers/{id}/settings` | `feed_rotation`, default media, extra options |
+| GET/PUT | `/api/printers/{id}/settings` | `feed_rotation`, `format`, default media, extra options |
 | GET | `/api/templates` | List of `{slug, name, media, updated}` |
 | GET/PUT/DELETE | `/api/templates/{slug}` | Template CRUD. PUT validates against the schema. |
 | POST | `/api/assets` | Image upload (≤ 5 MB, PNG/JPEG/GIF/WebP/SVG), returns `{hash}`. SVG is rasterised client-side and never served back as `image/svg+xml`, to rule out XSS. |
@@ -321,6 +369,7 @@ id = "dymo"
 name = "DYMO LabelWriter 450 Turbo"
 uri = "ipp://localhost:631/printers/DYMO_LW450T"
 feed_rotation = 90
+format = "auto"               # auto | pdf | pwg-raster (D5)
 default_media = "dymo-30252"
 options = { DymoPrintDensity = "Normal", DymoPrintQuality = "Text", DymoHalftoning = "NLL" }
 ```
@@ -363,8 +412,8 @@ peelprint/
 │   ├── server.py             # ThreadingHTTPServer, routing, CSRF, auth, static
 │   ├── api.py                # handlers
 │   ├── ipp.py                # IPP encode/decode + client ops
-│   ├── pdf.py                # bitmap → 1-page PDF (1-bit /DeviceGray, Flate)
-│   ├── pwgraster.py          # (M6) bitmap → PWG raster
+│   ├── pdf.py                # bitmap → 1-page PDF (1-bit stencil mask, Flate)
+│   ├── pwgraster.py          # bitmap → PWG raster (black_1 or sgray_8)
 │   ├── printers.py           # registry, capability cache, catalog matching
 │   ├── store.py              # templates, assets, history, settings (atomic writes: tmp + rename)
 │   ├── config.py
@@ -391,6 +440,8 @@ peelprint/
   - IPP: round-trip encode/decode, including collections (`media-col`)
   - PDF: output parses (structure checked by regex/xref, no deps) and has the
     right MediaBox
+  - PWG raster: header fields (size, resolution, colour space, bits per pixel)
+    and a decode of the packed rows back to the input bitmap
   - catalog matching
   - slug validation
   - CSRF rules
@@ -435,11 +486,14 @@ release.
 
 - **M1 — Skeleton and printing path.**
   - pyproject, CLI, config, server, static hosting
-  - `ipp.py`, `pdf.py`, printers registry and `/api/printers`
+  - `ipp.py`, `pdf.py`, `pwgraster.py`, printers registry and `/api/printers`
+  - the per-printer `format` setting (D5)
   - a minimal page that prints a hard-coded test bitmap
   - the calibration print
-  - tests: IPP codec, PDF, fake printer
-  - Hardware check: a label comes out the right size and the right way up.
+  - tests: IPP codec, PDF, PWG raster, fake printer
+  - Hardware check: a label comes out the right size and the right way up, and
+    the pixel-exactness pattern is printed in both formats to settle what
+    `auto` should prefer (D5).
 - **M2 — Renderer and editor core.**
   - template model
   - render.js for text, rect, line and ellipse, with 1-bit conversion and
@@ -465,7 +519,6 @@ release.
   - stock catalog expansion
   - accessibility pass (keyboard-only operation, ARIA on panels)
 - **M6 — Later and optional.** Any of these, in any order:
-  - PWG raster output for driverless printers without PDF
   - server-side rendering for headless printing: `POST
     /api/templates/{slug}/print {vars}` for Home Assistant and scripts. Run
     `render.js` in a minimal JS runtime, or port it to Python with optional
@@ -484,6 +537,9 @@ release.
   a product reference (screenshots, feature lists) is fine.
 - Does CUPS honour PPD options sent as IPP job attributes (D5) for the DYMO
   driver? Verify in M1.
+- ~~Is PDF rasterised 1:1 on the reference DYMO queue, and does that queue
+  accept `image/pwg-raster`?~~ Answered: yes to both, so `format = "auto"`
+  prefers PDF (D5).
 - `media` keyword versus `media-col`. Some CUPS and PPD combinations map custom
   sizes more reliably via `media-col` (`media-size` in hundredths of a mm).
   Implement the keyword first and fall back to `media-col` if a test print comes

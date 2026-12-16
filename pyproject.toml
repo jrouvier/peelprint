@@ -1,0 +1,58 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "peelprint"
+dynamic = ["version"]
+description = "Self-hosted, browser-based label designer for thermal label printers driven by CUPS or IPP"
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.11"
+keywords = ["label", "printer", "ipp", "cups", "dymo", "thermal"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Environment :: Web Environment",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Printing",
+]
+# No runtime dependencies: the server uses the standard library only (DESIGN.md, goal 3).
+dependencies = []
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "ruff>=0.6"]
+
+[project.scripts]
+peelprint = "peelprint.__main__:main"
+
+[tool.hatch.version]
+path = "peelprint/__init__.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["peelprint"]
+# The frontend and the stock catalog are package data and must ship in the wheel.
+# static/dev holds developer-only demo pages: kept in the repository, never shipped.
+artifacts = ["peelprint/static/**", "!peelprint/static/dev/**", "peelprint/data/**"]
+exclude = ["peelprint/static/dev"]
+
+[tool.hatch.build.targets.sdist]
+include = ["/peelprint", "/tests", "/DESIGN.md", "/pyproject.toml"]
+# static/dev holds developer-only demo pages: kept in the repository, never shipped.
+artifacts = ["peelprint/static/**", "!peelprint/static/dev/**", "peelprint/data/**"]
+exclude = ["peelprint/static/dev"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+extend-exclude = ["peelprint/static", ".handoff"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP"]

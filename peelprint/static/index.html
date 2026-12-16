@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>PeelPrint</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23c2188f'/%3E%3Cpath d='M6 10h20v12H12l-6-6z' fill='%23fff'/%3E%3Cpath d='M6 16h6v6z' fill='%23f3b6dd'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="fonts/fonts.css">
+<link rel="stylesheet" href="app.css">
+<script type="module" src="js/main.js"></script>
+</head>
+<body>
+<a class="skip-link" href="#canvas">Skip to the label</a>
+<div class="app">
+  <header id="topbar" class="topbar"></header>
+  <nav id="rail" class="rail" aria-label="Insert tools, objects and templates"></nav>
+  <main id="stage" class="stage">
+    <div id="banners" class="banners"></div>
+    <div id="canvas-host" class="canvas-host">
+      <canvas id="canvas" tabindex="0" role="application" aria-label="Label canvas. Arrow keys move the selected object; pick objects from the Objects list." aria-describedby="canvas-summary"></canvas>
+      <p id="canvas-summary" class="sr-only" aria-live="polite"></p>
+      <div id="setup" class="setup" hidden></div>
+    </div>
+    <footer id="statusbar" class="statusbar" aria-label="Label size and view"></footer>
+  </main>
+  <aside id="panel" class="panel" aria-label="Properties"></aside>
+</div>
+<div class="scrim" id="scrim"></div>
+<noscript><p class="noscript">PeelPrint needs JavaScript: the label is drawn and rasterised in your browser.</p></noscript>
+</body>
+</html>

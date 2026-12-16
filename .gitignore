@@ -5,6 +5,13 @@ __pycache__/
 dist/
 build/
 *.egg-info/
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
 node_modules/
 test-results/
 .DS_Store
+
+# Local copy of the example config used by contrib/docker-compose.yml
+contrib/config.toml

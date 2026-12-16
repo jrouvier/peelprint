@@ -1,0 +1,91 @@
+# PeelPrint with Docker Compose.
+#
+# From the repository root:
+#
+#   cp contrib/config.example.toml contrib/config.toml
+#   $EDITOR contrib/config.toml          # set the printer's uri
+#   docker compose -f contrib/docker-compose.yml up -d --build
+#
+# Then open http://localhost:8080/.
+#
+# PeelPrint needs no CUPS and no USB access of its own. Point the printer's
+# `uri` in config.toml at an existing CUPS server, for example
+#   uri = "ipp://cups-host:631/printers/DYMO_LW450T"
+# Inside a container, `localhost` is the container, not the Docker host.
+
+services:
+  peelprint:
+    build:
+      context: ..
+      dockerfile: contrib/Dockerfile
+    image: peelprint:local
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    volumes:
+      - peelprint-data:/data
+      - ./config.toml:/etc/peelprint/config.toml:ro
+    # A little extra confinement; the server writes only to /data.
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+
+  # --------------------------------------------------------------------------
+  # OPTIONAL, UNTESTED EXAMPLE: a CUPS server in a container, for a USB label
+  # printer plugged into the Docker host.
+  #
+  # This service has not been run by the PeelPrint developers. It is a sketch
+  # put together from the Proxmox recipe (contrib/proxmox-lxc.md), which is the
+  # deployment that has actually been used. Treat it as a starting point and
+  # expect to adjust it. If you already have a working CUPS server, you do not
+  # need it.
+  #
+  # Start it with:
+  #   docker compose -f contrib/docker-compose.yml --profile cups up -d --build
+  #
+  # Then create the queue inside the container (pick the driver that
+  # `lpinfo -m` lists for your printer):
+  #   docker compose -f contrib/docker-compose.yml exec cups lpinfo -m
+  #   docker compose -f contrib/docker-compose.yml exec cups \
+  #     lpadmin -p DYMO_LW450T -E -v parallel:/dev/usb/lp0 -m <driver from lpinfo>
+  #
+  # and use this in config.toml:
+  #   uri = "ipp://cups:631/printers/DYMO_LW450T"
+  #
+  # Assumptions to check on your system:
+  #   - The host's `usblp` kernel module is loaded, so /dev/usb/lp0 exists.
+  #   - printer-driver-dymo is the right driver package. It is for DYMO
+  #     LabelWriters; other printers need another package.
+  #   - Queues created this way are stored in the cups-config volume.
+  # --------------------------------------------------------------------------
+  cups:
+    profiles: ["cups"]
+    build:
+      context: .
+      dockerfile_inline: |
+        FROM debian:13-slim
+        RUN apt-get update \
+            && apt-get install -y --no-install-recommends cups printer-driver-dymo \
+            && rm -rf /var/lib/apt/lists/*
+        # Accept IPP from other hosts and under any host name (PeelPrint
+        # reaches this server as "cups"), and share the queues.
+        RUN sed -i \
+              -e 's/^Listen localhost:631/Port 631/' \
+              -e 's/^Browsing .*/Browsing Yes/' \
+              -e '/<Location \/>/a \  Allow all' \
+              /etc/cups/cupsd.conf \
+            && echo 'ServerAlias *' >> /etc/cups/cupsd.conf
+        EXPOSE 631
+        CMD ["/usr/sbin/cupsd", "-f"]
+    image: peelprint-cups-example:local
+    restart: unless-stopped
+    devices:
+      - /dev/usb/lp0:/dev/usb/lp0
+    volumes:
+      - cups-config:/etc/cups
+
+volumes:
+  peelprint-data:
+  cups-config:

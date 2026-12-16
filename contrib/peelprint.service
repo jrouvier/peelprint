@@ -1,0 +1,73 @@
+# systemd unit for PeelPrint.
+#
+# Install PeelPrint where a system service can run it. A pipx install in a
+# user's home directory will not do, because this unit cannot see /home or
+# /root. For example, from a checkout:
+#
+#   python3 -m venv /opt/peelprint
+#   /opt/peelprint/bin/pip install /path/to/peelprint-checkout
+#
+# Then:
+#
+#   install -m 0644 contrib/peelprint.service /etc/systemd/system/
+#   install -D -m 0644 contrib/config.example.toml /etc/peelprint/config.toml
+#   $EDITOR /etc/peelprint/config.toml
+#   systemctl daemon-reload
+#   systemctl enable --now peelprint
+#
+# The service runs as a throwaway user (DynamicUser), so the config file must
+# be readable by everyone (mode 0644). If you would rather not leave the
+# basic-auth password hash world-readable, put the file at
+# /var/lib/peelprint/config.toml instead, after the first start has created
+# that directory. systemd keeps that directory private to root and the
+# service, and PeelPrint looks there before /etc/peelprint. Leave the file
+# itself at mode 0644 so the service user can read it.
+#
+# Templates, images, settings and history live in /var/lib/peelprint.
+
+[Unit]
+Description=PeelPrint label designer
+Wants=network-online.target
+After=network-online.target cups.service
+
+[Service]
+Type=exec
+ExecStart=/opt/peelprint/bin/peelprint serve
+Environment=PEELPRINT_DATA=%S/peelprint
+Environment=PYTHONUNBUFFERED=1
+Restart=on-failure
+RestartSec=5
+
+# Unprivileged and confined to its own state directory.
+DynamicUser=yes
+StateDirectory=peelprint
+StateDirectoryMode=0700
+UMask=0077
+
+# Hardening. PeelPrint needs outbound and inbound TCP, and nothing else.
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+ProcSubset=pid
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged
+
+[Install]
+WantedBy=multi-user.target

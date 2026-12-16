@@ -1,0 +1,44 @@
+PeelPrint bundled fonts - versions and origins
+==============================================
+
+All fonts are licensed under the SIL Open Font License 1.1; the licence text
+shipped by each project is in <family>/OFL.txt. Files are unmodified upstream
+WOFF2 files unless noted. Fetched 2026-12-15.
+
+inter/  Inter 4.1 (font version 4.001)
+  Inter-Regular, -Italic, -Bold, -BoldItalic .woff2
+  From the "web/" folder of the official release archive:
+  https://github.com/rsms/inter/releases/download/v4.1/Inter-4.1.zip
+  sha256 9883fdd4a49d4fb66bd8177ba6625ef9a64aa45899767dde3d36aa425756b11e
+  OFL.txt is the archive's LICENSE.txt.
+
+atkinson-hyperlegible/  Atkinson Hyperlegible 1.006
+  AtkinsonHyperlegible-Regular, -Italic, -Bold, -BoldItalic .woff2
+  From fonts/webfonts/ of the Braille Institute's repository at commit
+  1cb311624b2ddf88e9e37873999d165a8cd28b46:
+  https://github.com/googlefonts/atkinson-hyperlegible
+
+roboto-condensed/  Roboto Condensed 3.016
+  RobotoCondensed-Regular, -Italic, -Bold, -BoldItalic .woff2
+  Upstream publishes TrueType only. These are the static fonts from
+  "web/static/" of the official release archive, re-compressed to WOFF2 with
+  fontTools 4.69.1 (TTFont.flavor = "woff2"; glyphs, tables and names
+  unchanged):
+  https://github.com/googlefonts/roboto-3-classic/releases/download/v3.016/Roboto_v3.016.zip
+  sha256 1653dbe12f248da8fb0b9920db7b9496cd677ed3981154f6f15285c8bd4e334f
+  OFL.txt is from https://github.com/google/fonts/tree/main/ofl/robotocondensed
+  (the release archive carries no licence file).
+
+jetbrains-mono/  JetBrains Mono 2.304
+  JetBrainsMono-Regular, -Italic, -Bold, -BoldItalic .woff2
+  From "fonts/webfonts/" of the official release archive:
+  https://github.com/JetBrains/JetBrainsMono/releases/download/v2.304/JetBrainsMono-2.304.zip
+  sha256 6f6376c6ed2960ea8a963cd7387ec9d76e3f629125bc33d1fdcd7eb7012f7bbf
+
+archivo-black/  Archivo Black 1.101
+  ArchivoBlack-Regular.woff2
+  From fonts/webfonts/woff2/ of Omnibus-Type's repository at commit
+  30a0eb7112a7b84e45f922c70bf53644dbfb0c74:
+  https://github.com/Omnibus-Type/ArchivoBlack
+  OFL.txt is from https://github.com/google/fonts/tree/main/ofl/archivoblack
+  (the copy in the upstream repository contains unresolved merge markers).

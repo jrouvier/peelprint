@@ -1,0 +1,9 @@
+# Only what the image build needs is sent to Docker (see contrib/Dockerfile).
+*
+!pyproject.toml
+!README.md
+!LICENSE
+!peelprint/
+**/__pycache__
+**/*.pyc
+**/.DS_Store

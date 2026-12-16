@@ -1,0 +1,61 @@
+# PeelPrint example configuration.
+#
+# Copy to one of the places PeelPrint looks (first match wins):
+#   the path given to `peelprint serve --config`
+#   $PEELPRINT_CONFIG
+#   $PEELPRINT_DATA/config.toml
+#   /etc/peelprint/config.toml
+#   config.toml in the default data directory
+#
+# Every key is optional except `id` and `uri` of each printer. The values
+# shown for commented-out keys are the defaults.
+
+# Address and port to listen on. IPv6: "[::]:8080".
+listen = "0.0.0.0:8080"
+
+# Where templates, images, settings.json and the print history are kept.
+# Default: /var/lib/peelprint if it exists and is writable, otherwise
+# ~/.local/share/peelprint. $PEELPRINT_DATA overrides this key.
+# data_dir = "/var/lib/peelprint"
+
+# Optional HTTP basic auth for one user. Generate the hash with
+# `peelprint hash-password`. Only use this behind TLS.
+# auth = { user = "admin", password_hash = "pbkdf2_sha256$..." }
+
+# Extra origins allowed to make changes (CSRF check). Needed when a reverse
+# proxy does not pass the original Host header through.
+# trusted_origins = ["https://labels.example.lan"]
+
+# history_limit = 200      # print jobs kept in history.jsonl
+# print_rate_limit = 10    # print requests per client per second; 0 = no limit
+# max_copies = 100         # upper bound on copies in one print request
+# ipp_timeout = 10         # seconds to wait for a printer
+# ipp_user = "peelprint"   # job owner name sent to the printer
+
+# One [[printer]] table per printer. `peelprint discover [cups-host]` prints
+# these for the queues on a CUPS server.
+[[printer]]
+id = "dymo"
+name = "DYMO LabelWriter 450 Turbo"
+uri = "ipp://cups-host:631/printers/DYMO_LW450T"
+
+# Clockwise rotation from your design to the page the printer feeds:
+# 0, 90, 180 or 270. Print the calibration label to find it.
+# feed_rotation = 90
+
+# "auto" (PDF if the printer accepts it, else PWG raster), "pdf" or
+# "pwg-raster".
+# format = "auto"
+
+# A media keyword the printer advertises, or a stock id from the catalog.
+# Default: the printer's own default media.
+# default_media = "dymo-30252"
+
+# "keyword" or "media-col": how the label size is sent to the printer.
+# media_mode = "keyword"
+
+# For ipps:// or https:// printers with a self-signed certificate.
+# tls_verify = true
+
+# Extra job options, like `lp -o Name=Value`. Strings, integers or booleans.
+# options = { DymoPrintDensity = "Normal", DymoPrintQuality = "Text" }

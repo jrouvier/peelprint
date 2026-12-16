@@ -1,0 +1,17 @@
+{
+  "name": "peelprint-e2e",
+  "private": true,
+  "description": "Optional end-to-end and renderer golden tests for PeelPrint (Playwright, Chromium). Development tooling only: running PeelPrint never needs Node.",
+  "type": "module",
+  "scripts": {
+    "test": "playwright test",
+    "test:smoke": "playwright test --project=smoke",
+    "test:golden": "playwright test --project=golden",
+    "golden:update": "PEELPRINT_GOLDEN_UPDATE=1 playwright test --project=golden",
+    "screenshots": "PEELPRINT_SCREENSHOTS=1 playwright test --project=screenshots"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.0",
+    "zxing-wasm": "3.1.9"
+  }
+}

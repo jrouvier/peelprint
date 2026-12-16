@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PeelPrint renderer demo</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="../fonts/fonts.css">
+<link rel="stylesheet" href="render-demo.css">
+</head>
+<body>
+<header>
+  <h1>PeelPrint renderer demo</h1>
+  <p>Fixture templates drawn by <code>js/render.js</code>. Every picture is the 1-bit bitmap that would be sent to the printer, one image pixel per device pixel.</p>
+  <form id="controls">
+    <label>Resolution
+      <select name="dpi"><option value="300">300 dpi</option><option value="203">203 dpi</option><option value="600">600 dpi</option></select>
+    </label>
+    <label>Feed rotation
+      <select name="feed"><option>0</option><option selected>90</option><option>180</option><option>270</option></select>
+    </label>
+    <label>View
+      <select name="zoom"><option value="fit">Fit width</option><option value="1">1 device pixel = 1 CSS pixel</option><option value="2">2x</option><option value="4">4x</option></select>
+    </label>
+  </form>
+  <p id="status" role="status">Loading fonts…</p>
+</header>
+<main id="fixtures"></main>
+<script type="module" src="render-demo.js"></script>
+</body>
+</html>
