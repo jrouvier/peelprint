@@ -213,19 +213,9 @@ class Authenticator:
 # ---------------------------------------------------------------------------
 
 
-@functools.lru_cache(maxsize=1)
-def _machine_names() -> frozenset[str]:
-    """Names this machine goes by: its host name, FQDN and mDNS name."""
+def _expand_names(candidates: list[str]) -> set[str]:
+    """Each name, its short form and ``<short>.local``, lower-case."""
     names = set()
-    try:
-        hostname = socket.gethostname()
-    except OSError:
-        hostname = ""
-    candidates = [hostname]
-    try:
-        candidates.append(socket.getfqdn())
-    except OSError:
-        pass
     for name in candidates:
         name = name.strip().rstrip(".").lower()
         if name:
@@ -233,7 +223,35 @@ def _machine_names() -> frozenset[str]:
             short = name.split(".", 1)[0]
             names.add(short)
             names.add(f"{short}.local")
-    return frozenset(names)
+    return names
+
+
+def _hostname_names() -> frozenset[str]:
+    """This machine's host name and mDNS name. Never blocks on the network."""
+    try:
+        return frozenset(_expand_names([socket.gethostname()]))
+    except OSError:
+        return frozenset()
+
+
+@functools.lru_cache(maxsize=1)
+def _machine_names() -> frozenset[str]:
+    """Names this machine goes by: its host name, FQDN and mDNS name.
+
+    ``getfqdn`` does a reverse DNS lookup, which can stall for many seconds
+    on a badly configured network; the server therefore calls this from a
+    background thread, never while starting up.
+    """
+    candidates = []
+    try:
+        candidates.append(socket.gethostname())
+    except OSError:
+        pass
+    try:
+        candidates.append(socket.getfqdn())
+    except OSError:
+        pass
+    return frozenset(_expand_names(candidates))
 
 
 def _bare_host(value: str) -> str | None:
@@ -244,14 +262,15 @@ def _bare_host(value: str) -> str | None:
     return parsed[0].rstrip(".")
 
 
-def allowed_host_names(config: Config) -> frozenset[str]:
+def allowed_host_names(config: Config, *, resolve_fqdn: bool = True) -> frozenset[str]:
     """Every name a request's ``Host`` header may carry (IP literals aside).
 
     ``localhost``, this machine's host name, FQDN and ``<hostname>.local``,
     the hosts of ``trusted_origins``, and the ``allowed_hosts`` setting.  A
     ``"*"`` in ``allowed_hosts`` is kept as is and turns the check off.
+    With ``resolve_fqdn=False`` the FQDN (a DNS lookup) is left out.
     """
-    names = {"localhost", *_machine_names()}
+    names = {"localhost", *(_machine_names() if resolve_fqdn else _hostname_names())}
     for origin in config.trusted_origins:
         if "://" in origin:
             parts = _origin_parts(origin)
@@ -666,10 +685,21 @@ class PeelPrintServer(ThreadingHTTPServer):
         self.static_dir = static_dir
         auth = app.config.auth
         self.authenticator = Authenticator(auth) if auth else None
-        self.allowed_hosts = allowed_host_names(app.config)
+        # The FQDN needs a reverse DNS lookup that can stall; start without it
+        # and add it from a background thread.
+        self.allowed_hosts = allowed_host_names(app.config, resolve_fqdn=False)
+        threading.Thread(
+            target=self._add_fqdn, name="peelprint-fqdn", daemon=True
+        ).start()
         self.large_bodies = threading.BoundedSemaphore(LARGE_BODY_SLOTS)
         self._refused_hosts: set[str] = set()
         super().__init__(address, Handler)
+
+    def _add_fqdn(self) -> None:
+        try:
+            self.allowed_hosts = allowed_host_names(self.app.config)
+        except Exception:  # never let a name lookup take the server down
+            log.debug("could not look up this machine's FQDN", exc_info=True)
 
     def note_refused_host(self, host: str, client: str) -> None:
         """Log a refused ``Host``: loudly the first time, quietly after that."""

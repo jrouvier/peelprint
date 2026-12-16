@@ -223,3 +223,16 @@ def test_template_optimistic_concurrency(client):
     stale_etag = saved.headers["etag"]  # ETags are content hashes; this content is gone
     assert client.delete("/api/templates/t", headers={"If-Match": stale_etag}).status == 412
     assert client.delete("/api/templates/t").status == 200
+
+
+def test_startup_does_not_wait_for_the_fqdn_lookup(with_config, monkeypatch):
+    # Regression: socket.getfqdn() (reverse DNS) stalled server start-up on
+    # GitHub's macOS runners. Start-up must not call it.
+    import peelprint.server as server_module
+
+    def slow():
+        raise AssertionError("getfqdn called during start-up")
+
+    monkeypatch.setattr(server_module.socket, "getfqdn", slow)
+    names = server_module.allowed_host_names(with_config(), resolve_fqdn=False)
+    assert "localhost" in names
