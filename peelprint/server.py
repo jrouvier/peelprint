@@ -47,7 +47,7 @@ access_log = logging.getLogger("peelprint.http")
 
 #: The largest request body any route accepts; each route has its own limit
 #: (:func:`peelprint.api.body_limit`), most of them far smaller.
-MAX_BODY_BYTES = api.MAX_ASSET_BODY_BYTES
+MAX_BODY_BYTES = max(api.MAX_ASSET_BODY_BYTES, api.MAX_QUEUE_BODY_BYTES)
 #: Bodies larger than this count as "large": at most LARGE_BODY_SLOTS of them
 #: are read and processed at a time, so a burst of big requests cannot grow
 #: the process without bound.

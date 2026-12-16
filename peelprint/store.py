@@ -6,6 +6,7 @@ Layout under the data directory (DESIGN.md, D7)::
     assets/<sha256>.<ext>    uploaded images, content-addressed
     settings.json            settings changed in the UI
     history.jsonl            the last N print jobs, one JSON object per line
+    queue.json               the shared print queue (labels waiting to print)
 
 Every write goes to a temporary file in the same directory and is then renamed
 over the target, so a crash or a full disk never leaves a half-written file.
@@ -24,6 +25,7 @@ import os
 import re
 import tempfile
 import threading
+import uuid
 from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
@@ -41,6 +43,7 @@ __all__ = [
     "strict_dumps",
     "strict_loads",
     "validate_asset_hash",
+    "validate_queue_item",
     "validate_slug",
     "validate_template",
 ]
@@ -55,6 +58,15 @@ MAX_VARIABLES = 200
 SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,63}$")
 HASH_RE = re.compile(r"^[0-9a-f]{64}$")
 VARIABLE_KEY_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,63}$")
+QUEUE_ID_RE = re.compile(r"^[0-9a-f]{32}$")
+
+#: The print queue holds at most this many labels ...
+MAX_QUEUE_ITEMS = 500
+#: ... and at most this much JSON in all (each item is a template snapshot).
+MAX_QUEUE_BYTES = 16 * 1024 * 1024
+MAX_QUEUE_COPIES = 999
+#: Keys a queue item may carry when it is added; the server sets ``id`` and ``added``.
+QUEUE_ITEM_KEYS = frozenset({"template", "slug", "name", "vars", "copies", "n", "source"})
 
 #: Asset file extension -> MIME type of the upload.
 ASSET_TYPES = {
@@ -87,6 +99,10 @@ class PreconditionFailed(Exception):
         self.slug = slug
         #: The ETag of the stored template, or None if there is none.
         self.current_etag = current_etag
+
+
+class QueueFull(Exception):
+    """Adding these items would take the queue past one of its limits."""
 
 
 class SettingsCorrupt(Exception):
@@ -431,6 +447,66 @@ def validate_template(doc: Any) -> dict:
     return doc
 
 
+def validate_queue_item(item: Any, where: str = "item") -> dict:
+    """Check one label to be queued and return it normalised (without id/added).
+
+    ``template`` is a full template document, validated like a saved one; it
+    is a snapshot, so what was queued is what prints.  ``vars`` maps variable
+    keys to strings or numbers.  ``n`` is the serial counter for ``{{n}}``.
+    """
+    if not isinstance(item, dict):
+        raise ValidationError(f"{where} must be an object")
+    unknown = sorted(set(item) - QUEUE_ITEM_KEYS)
+    if unknown:
+        raise ValidationError(f"{where} has unknown keys: {', '.join(unknown)}")
+    template = item.get("template")
+    try:
+        validate_template(template)
+    except ValidationError as exc:
+        raise ValidationError(f"{where}: {exc}") from None
+    check = _Checker(item, where)
+    slug = item.get("slug")
+    if slug is not None:
+        try:
+            validate_slug(slug)
+        except ValidationError as exc:
+            raise ValidationError(f"{where}.slug: {exc}") from None
+    check.string("name", max_length=200)
+    name = item.get("name")
+    if not isinstance(name, str) or not name.strip():
+        name = template["name"]
+    check.string("source", max_length=40)
+    source = item.get("source")
+    if not isinstance(source, str) or not source.strip():
+        source = "api"
+    variables = item.get("vars", {})
+    if variables is None:
+        variables = {}
+    if not isinstance(variables, dict):
+        raise ValidationError(f"{where}.vars must be an object")
+    for key, value in variables.items():
+        if not isinstance(value, str) and not _is_number(value):
+            raise ValidationError(f"{where}.vars.{key} must be a string or a number")
+    if len(strict_dumps(variables)) > 65_536:
+        raise ValidationError(f"{where}.vars must be at most 64 kB")
+    for key, default, maximum in (("copies", 1, MAX_QUEUE_COPIES), ("n", 1, 999_999_999)):
+        value = item.get(key, default)
+        if isinstance(value, bool) or not isinstance(value, int):
+            raise ValidationError(f"{where}.{key} must be an integer")
+        if not (1 if key == "copies" else 0) <= value <= maximum:
+            low = 1 if key == "copies" else 0
+            raise ValidationError(f"{where}.{key} must be between {low} and {maximum}")
+    return {
+        "source": source.strip()[:40],
+        "name": name.strip()[:200],
+        "template": template,
+        "slug": slug,
+        "vars": variables,
+        "copies": item.get("copies", 1),
+        "n": item.get("n", 1),
+    }
+
+
 # ---------------------------------------------------------------------------
 # The store
 # ---------------------------------------------------------------------------
@@ -473,6 +549,7 @@ class Store:
         self.assets_dir = self.data_dir / "assets"
         self.settings_path = self.data_dir / "settings.json"
         self.history_path = self.data_dir / "history.jsonl"
+        self.queue_path = self.data_dir / "queue.json"
         self.history_limit = history_limit
         self._lock = threading.RLock()
         #: Signature of the unreadable settings.json last complained about.
@@ -734,3 +811,86 @@ class Store:
             entries = self._read_history()
         entries.reverse()
         return entries if limit is None else entries[:limit]
+
+    # -- print queue -------------------------------------------------------
+
+    def _read_queue(self) -> tuple[list[dict], str]:
+        """The queued items and the revision tag of the stored queue."""
+        try:
+            raw = self.queue_path.read_bytes()
+        except FileNotFoundError:
+            return [], "empty"
+        try:
+            data = strict_loads(raw)
+            items = data["items"]
+            revision = data.get("revision") or template_etag(raw).strip('"')
+            if not isinstance(items, list) or not all(isinstance(i, dict) for i in items):
+                raise ValueError("items is not a list of objects")
+        except (ValueError, KeyError, TypeError) as exc:
+            # Keep the damaged file for inspection rather than overwrite it.
+            stamp = int(datetime.now(UTC).timestamp())
+            aside = self.queue_path.with_name(f"queue.json.corrupt-{stamp}")
+            log.error("%s is unreadable (%s); moved aside to %s", self.queue_path, exc, aside.name)
+            with contextlib.suppress(OSError):
+                os.replace(self.queue_path, aside)
+            return [], "empty"
+        return items, str(revision)
+
+    def _write_queue(self, items: list[dict]) -> str:
+        revision = os.urandom(8).hex()
+        payload = strict_dumps({"revision": revision, "items": items}, separators=(",", ":"))
+        atomic_write(self.queue_path, payload.encode("utf-8"))
+        return revision
+
+    def queue(self) -> tuple[list[dict], str]:
+        """``(items, revision)``: the queue in order, oldest first."""
+        with self._lock:
+            return self._read_queue()
+
+    def add_to_queue(self, items: list[dict]) -> tuple[list[dict], int]:
+        """Append validated items (see :func:`validate_queue_item`).
+
+        Returns the stored items, with ``id`` and ``added`` set, and the new
+        queue length.  Raises :class:`QueueFull` past the limits.
+        """
+        with self._lock:
+            current, _ = self._read_queue()
+            if len(current) + len(items) > MAX_QUEUE_ITEMS:
+                raise QueueFull(
+                    f"the queue holds at most {MAX_QUEUE_ITEMS} labels "
+                    f"({len(current)} queued, {len(items)} more asked for)"
+                )
+            added = _iso(datetime.now(UTC).timestamp())
+            created = [
+                {"id": uuid.uuid4().hex, "added": added, **item} for item in items
+            ]
+            combined = current + created
+            if len(strict_dumps(combined)) > MAX_QUEUE_BYTES:
+                raise QueueFull(
+                    f"the queue may hold at most {MAX_QUEUE_BYTES // (1024 * 1024)} MB of templates"
+                )
+            self._write_queue(combined)
+            return created, len(combined)
+
+    def get_queue_item(self, item_id: str) -> dict | None:
+        with self._lock:
+            items, _ = self._read_queue()
+        return next((i for i in items if i.get("id") == item_id), None)
+
+    def remove_from_queue(self, item_id: str) -> bool:
+        """Remove one item; False when it is not (or no longer) queued."""
+        with self._lock:
+            items, _ = self._read_queue()
+            kept = [i for i in items if i.get("id") != item_id]
+            if len(kept) == len(items):
+                return False
+            self._write_queue(kept)
+            return True
+
+    def clear_queue(self) -> int:
+        """Empty the queue; returns how many items were removed."""
+        with self._lock:
+            items, _ = self._read_queue()
+            if items:
+                self._write_queue([])
+            return len(items)

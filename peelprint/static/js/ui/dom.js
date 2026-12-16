@@ -94,6 +94,7 @@ const ICONS = {
   'arrow-right': P('M3 8h10M8.500 3.500L13 8l-4.500 4.500'),
   file: P('M4 2.500h5l3 3v8H4zM9 2.500v3h3'),
   rotate: P('M12.500 8a4.500 4.500 0 11-1.300-3.200M12.500 2.500v2.800H9.700'),
+  queue: P('M2.500 3.500h11M2.500 7h11M2.500 10.500h5.500M11.500 8.500v5M9 11h5'),
   help: '<circle cx="8" cy="8" r="5.500"/>' + P('M6.300 6.300a1.800 1.800 0 113 1.300c-.7.6-1.300 1-1.300 1.900M8 11.400v.2'),
 };
 
@@ -470,13 +471,7 @@ export function shortcut(key, { shift = false } = {}) {
 }
 
 /** mm with at most two decimals, trailing zeros dropped. */
-export function fmtMm(v) {
-  return String(Math.round(v * 100) / 100);
-}
-
-export function fmtSize(w, h_) {
-  return `${fmtMm(Math.round(w * 10) / 10)} × ${fmtMm(Math.round(h_ * 10) / 10)} mm`;
-}
+export { fmtMm, fmtSize } from '../geometry.js';
 
 /** "3 min ago" style relative time for an ISO timestamp. */
 export function timeAgo(iso) {

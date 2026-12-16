@@ -35,14 +35,18 @@ from .printers import (
 from .store import (
     ASSET_TYPES,
     MAX_ASSET_BYTES,
+    MAX_QUEUE_ITEMS,
+    QUEUE_ID_RE,
     NotFound,
     PreconditionFailed,
+    QueueFull,
     SettingsCorrupt,
     Store,
     ValidationError,
     etag_matches,
     strict_dumps,
     strict_loads,
+    validate_queue_item,
 )
 
 __all__ = ["ApiError", "App", "Request", "Response", "dispatch", "json_response"]
@@ -56,6 +60,8 @@ MAX_TEMPLATE_BYTES = 1024 * 1024
 DEFAULT_BODY_BYTES = 64 * 1024
 MAX_PRINT_BODY_BYTES = 4 * 1024 * 1024
 MAX_ASSET_BODY_BYTES = 7 * 1024 * 1024
+#: Adding to the print queue carries template snapshots (each at most 1 MB).
+MAX_QUEUE_BODY_BYTES = 8 * 1024 * 1024
 #: Which way the calibration arrow points, seen with the label held in design
 #: orientation, and the ``feed_rotation`` that answer implies.  ``feed_rotation``
 #: is the clockwise rotation that turns the design bitmap into the page bitmap.
@@ -324,6 +330,18 @@ def print_label(app: App, req: Request, printer: str) -> Response:
     if media is None:
         raise ApiError(422, "media_unknown", "media (a keyword the printer advertises) is required")
     job_name = _job_name(_optional_string(body, "job_name", None, 255) or template or "")
+    queue_id = body.get("queue_id")
+    queued = None
+    if queue_id is not None:
+        if not isinstance(queue_id, str) or not QUEUE_ID_RE.fullmatch(queue_id):
+            raise ApiError(422, "invalid", "queue_id must be the id of a queued label")
+        # A label already printed from the queue (perhaps by another client)
+        # is not printed again.
+        queued = app.store.get_queue_item(queue_id)
+        if queued is None:
+            raise ApiError(
+                404, "queue_item_not_found", "that label is no longer in the queue"
+            )
 
     result = app.registry.submit(
         printer,
@@ -352,6 +370,14 @@ def print_label(app: App, req: Request, printer: str) -> Response:
         "template": template,
         "vars": variables,
     }
+    if queued is not None:
+        entry["queue_id"] = queue_id
+        entry["queue_source"] = queued.get("source")
+        try:
+            result["queue_removed"] = app.store.remove_from_queue(queue_id)
+        except OSError as exc:  # printed; the item stays queued
+            log.error("could not remove %s from the queue: %s", queue_id, exc)
+            result["queue_removed"] = False
     try:
         app.store.append_history(entry)
         result["history_id"] = entry["id"]
@@ -536,6 +562,45 @@ def get_history(app: App, req: Request) -> Response:
     return json_response({"history": entries[:limit]})
 
 
+def get_queue(app: App, req: Request) -> Response:
+    """The shared print queue, oldest first, with an ETag for cheap polling."""
+    items, revision = app.store.queue()
+    etag = f'"q-{revision}"'
+    condition = req.headers.get("If-None-Match")
+    if condition is not None and etag_matches(condition, etag):
+        return Response(304, b"", "", {"ETag": etag, "Cache-Control": "no-store"})
+    return json_response(
+        {"items": items, "count": len(items), "max_items": MAX_QUEUE_ITEMS},
+        headers={"ETag": etag},
+    )
+
+
+def add_to_queue(app: App, req: Request) -> Response:
+    """Add labels: ``{"items": [{template, slug?, name?, vars?, copies?, n?, source?}]}``."""
+    body = req.json_object()
+    items = body.get("items")
+    if not isinstance(items, list) or not items:
+        raise ApiError(422, "invalid", "items must be a non-empty array")
+    if len(items) > MAX_QUEUE_ITEMS:
+        raise ApiError(422, "invalid", f"at most {MAX_QUEUE_ITEMS} items at a time")
+    checked = [validate_queue_item(item, f"items[{i}]") for i, item in enumerate(items)]
+    try:
+        created, count = app.store.add_to_queue(checked)
+    except QueueFull as exc:
+        raise ApiError(409, "queue_full", str(exc)) from None
+    return json_response({"items": created, "count": count}, 201)
+
+
+def remove_from_queue(app: App, req: Request, item: str) -> Response:
+    if not QUEUE_ID_RE.fullmatch(item) or not app.store.remove_from_queue(item):
+        raise ApiError(404, "queue_item_not_found", "that label is not in the queue")
+    return json_response({"ok": True, "id": item})
+
+
+def clear_queue(app: App, req: Request) -> Response:
+    return json_response({"ok": True, "removed": app.store.clear_queue()})
+
+
 def healthz(app: App, req: Request) -> Response:
     return json_response({"status": "ok", "version": __version__})
 
@@ -592,6 +657,10 @@ ROUTES = [
     _route("GET", f"/api/assets/{_DIGEST}", get_asset),
     _route("GET", "/api/stock", get_stock),
     _route("GET", "/api/history", get_history),
+    _route("GET", "/api/queue", get_queue),
+    _route("POST", "/api/queue", add_to_queue, max_body=MAX_QUEUE_BODY_BYTES),
+    _route("DELETE", "/api/queue", clear_queue),
+    _route("DELETE", "/api/queue/(?P<item>[^/]+)", remove_from_queue),
 ]
 
 

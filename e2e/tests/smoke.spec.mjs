@@ -326,3 +326,55 @@ test('a template with unknown keys opens read-only, with a banner', async ({ pag
   await expect(layers).toHaveCount(4);
   expect((await getJSON(request, '/api/templates/from-the-future')).objects).toHaveLength(4);
 });
+
+test('queue: add a batch and an MCP label, print all, printed labels leave the queue', async ({ page, request }) => {
+  await standardSetup(request, { format: 'pwg-raster' });
+  await request.delete('/api/queue');
+  await openApp(page);
+  await openTemplate(page, 'Pantry jar');
+
+  // Two CSV rows from the print form go into the queue as two items.
+  await topbarPrint(page).click();
+  const dlg = page.getByRole('dialog', { name: 'Print “Pantry jar”' });
+  await dlg.getByRole('tab', { name: 'Batch' }).click();
+  await dlg.getByLabel(/^Rows \(CSV/).fill('Item\nBasmati rice\nRolled oats\n');
+  await dlg.getByRole('button', { name: 'Add 2 to queue' }).click();
+  await expect(dlg).toBeHidden();
+  const badge = page.locator('#topbar').getByRole('button', { name: /^Print queue: 2 labels/ });
+  await expect(badge).toBeVisible();
+
+  // Another client (an MCP server) adds to the same queue: it shows up without a reload.
+  const odd = { ...pantryJar(), name: 'Odd size', media: { width_mm: 50, height_mm: 30, stock: null } };
+  const added = await request.post('/api/queue', { data: { items: [{ template: odd, vars: { item: 'Tea' }, source: 'mcp' }] } });
+  expect(added.status()).toBe(201);
+  await expect(page.locator('#topbar').getByRole('button', { name: /^Print queue: 3 labels/ })).toBeVisible({ timeout: 10_000 });
+
+  await page.locator('#topbar').getByRole('button', { name: /^Print queue/ }).click();
+  const panel = page.getByRole('dialog', { name: 'Queue, jobs and history' });
+  await expect(panel.getByRole('tab', { name: 'Queue' })).toHaveAttribute('aria-selected', 'true');
+  await expect(panel.locator('.queue-item')).toHaveCount(3);
+  await expect(panel.getByText('from an AI assistant (MCP)')).toBeVisible();
+
+  // The odd-sized label cannot print on the DYMO: Print all is blocked and names it.
+  const since = lastJobId();
+  await panel.getByRole('button', { name: 'Print all 3' }).click();
+  const blocked = page.getByRole('alertdialog', { name: 'Not printed' });
+  await expect(blocked).toContainText('Item 3 (“Odd size”)');
+  await blocked.getByRole('button', { name: 'OK' }).click();
+  expect(lastJobId()).toBe(since);
+
+  await panel.getByRole('button', { name: 'Remove Odd size from the queue' }).click();
+  await expect(panel.locator('.queue-item')).toHaveCount(2);
+  await panel.getByRole('button', { name: 'Print all 2' }).click();
+  const jobs = await waitForJobs(since, 2);
+  await expect(panel.getByText('The queue is empty.', { exact: false })).toBeVisible({ timeout: 10_000 });
+  await expect(page.locator('#topbar').getByRole('button', { name: /^Print queue/ })).toBeHidden();
+
+  const rows = ['Basmati rice', 'Rolled oats'];
+  for (const [i, job] of jobs.entries()) {
+    const expected = await appUploadPBM(page, { item: rows[i] }, i + 1);
+    expect(jobFile(job, 'pbm').equals(expected), `queued row ${i + 1} prints its own values`).toBe(true);
+  }
+  const { history } = await getJSON(request, '/api/history?limit=2');
+  expect(history.every((h) => h.queue_id && h.queue_source === 'ui')).toBe(true);
+});

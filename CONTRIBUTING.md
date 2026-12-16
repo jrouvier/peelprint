@@ -46,7 +46,7 @@ CI runs these on Python 3.11, 3.12 and 3.13, and also lints
 
 ```sh
 npm install --no-save --no-package-lock eslint@9 @eslint/js@9 globals@16
-npx eslint peelprint/static/js
+npx eslint peelprint/static/js mcp/src mcp/test
 ```
 
 That creates a `node_modules` directory, which is ignored by git. There is no

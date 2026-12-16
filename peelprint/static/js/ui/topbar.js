@@ -123,11 +123,14 @@ export function mountTopbar(app) {
   const saveBtn = h('button.btn.save-btn', { type: 'button', onclick: () => app.save(), title: `Save (${shortcut('S')})` }, icon('save'), h('span.btn-label', 'Save'));
   const undoBtn = iconButton('undo', `Undo (${shortcut('Z')})`, () => ed.undo());
   const redoBtn = iconButton('redo', `Redo (${shortcut('Z', { shift: true })})`, () => ed.redo());
-  const jobsBtn = h('button.btn', { type: 'button', onclick: () => app.openActivity(), title: 'Print jobs and history' }, icon('clock'), h('span.btn-label', 'Jobs'));
+  const jobsBtn = h('button.btn', { type: 'button', onclick: () => app.openActivity(), title: 'Print queue, jobs and history' }, icon('clock'), h('span.btn-label', 'Jobs'));
   const helpBtn = iconButton('help', 'Keyboard shortcuts', () => app.openShortcuts(), { class: 'wide-only' });
 
   const copies = numberInput(app.copies, (v) => app.setCopies(v), { min: 1, max: 100, step: 1, decimals: 0, label: 'Copies' });
   copies.classList.add('copies');
+  const queueBtn = h('button.btn.queue-btn', { type: 'button', 'aria-label': 'Add to queue', onclick: () => app.queueCurrent(), title: 'Add this label to the print queue, to print later with others' }, icon('queue'), h('span.btn-label', 'Queue'));
+  const queueCount = h('span.badge', { 'aria-hidden': 'true' });
+  const queueOpen = h('button.btn.queue-open', { type: 'button', hidden: true, onclick: () => app.openActivity('queue') }, queueCount);
   const printBtn = h('button.btn.primary.print-btn', { type: 'button', onclick: () => app.print(), title: `Print (${shortcut('P')})` }, icon('print'), h('span', 'Print'));
 
   bar.append(
@@ -138,6 +141,7 @@ export function mountTopbar(app) {
     h('div.bar-group.bar-doc', { role: 'group', 'aria-label': 'Template' }, nameInput, saveBtn, undoBtn, redoBtn),
     h('div.bar-group.bar-end', { role: 'group', 'aria-label': 'Print' }, jobsBtn, helpBtn,
       h('label.copies-label', h('span.sr-only', 'Copies'), h('span.copies-x', { 'aria-hidden': 'true' }, '×'), copies),
+      h('div.queue-group', queueBtn, queueOpen),
       printBtn),
     panelToggle,
   );
@@ -198,4 +202,12 @@ export function mountTopbar(app) {
   app.on('environment', () => { renderMedia(); renderPrint(); });
   app.on('document change', renderDoc);
   app.on('copies', renderPrint);
+  app.on('queue', () => {
+    const n = app.queue.length;
+    queueOpen.hidden = n === 0;
+    queueCount.textContent = n > 999 ? '999+' : String(n);
+    const text = `Print queue: ${n} label${n === 1 ? '' : 's'} waiting`;
+    queueOpen.setAttribute('aria-label', text);
+    queueOpen.title = text;
+  });
 }

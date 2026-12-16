@@ -245,6 +245,10 @@ kbd { font-size: 11px; padding: 1px 5px; border: 1px solid var(--line); border-b
 .copies { width: 46px; }
 .copies .num { text-align: center; padding: 0 4px; }
 .print-btn { padding: 0 16px; height: 34px; }
+.queue-group { display: inline-flex; align-items: center; }
+.queue-group:has(.queue-open:not([hidden])) .queue-btn { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+.queue-open { margin-left: -1px; padding: 0 7px; border-top-left-radius: 0; border-bottom-left-radius: 0; }
+.badge { min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--ink); color: var(--raised); font-size: 11px; font-weight: 700; line-height: 18px; text-align: center; font-variant-numeric: tabular-nums; }
 .print-btn.blocked { opacity: 0.6; }
 .narrow-only { display: none; }
 
@@ -463,6 +467,8 @@ div.media-picker { display: flex; flex-direction: column; max-height: min(70vh, 
 .job-processing::before { background: var(--busy); animation: pulse 1.1s ease-in-out infinite; }
 .job-pending::before, .job-held::before, .job-stopped::before { background: var(--warn); }
 .job-aborted::before { background: var(--bad); }
+.queue-lead { flex-wrap: wrap; }
+.queue-thumb { flex: none; width: 84px; height: 40px; object-fit: contain; background: var(--paper); border: 1px solid var(--line); border-radius: 2px; }
 
 .settings-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .settings-title { display: flex; align-items: center; gap: 10px; min-width: 0; }

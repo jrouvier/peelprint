@@ -1,0 +1,127 @@
+// The template format guide an LLM reads before designing a label.
+//
+// The field tables, fonts, symbologies and enums are generated from the
+// frontend's own model.js, so the guide cannot drift from what the renderer
+// and the validator accept. The prose around them follows DESIGN.md §4.
+
+function describeField(name, spec) {
+  const parts = [];
+  if (spec.type === 'enum') parts.push(`one of ${spec.values.map((v) => JSON.stringify(v)).join(', ')}`);
+  else if (spec.type === 'string-or-null') parts.push('string or null');
+  else parts.push(spec.type);
+  if (spec.required) parts.push('required');
+  else if (spec.default !== undefined) parts.push(`default ${JSON.stringify(spec.default)}`);
+  if (spec.min !== undefined) parts.push(`min ${spec.min}`);
+  if (spec.max !== undefined) parts.push(`max ${spec.max}`);
+  if (spec.exclusiveMin !== undefined) parts.push(`> ${spec.exclusiveMin}`);
+  return `  - \`${name}\`: ${parts.join(', ')}`;
+}
+
+const OBJECT_NOTES = {
+  text: 'Text in a box. `size_pt` is in typographic points. `\\n` starts a new line; long lines wrap at spaces. `fit`: "none" draws at size_pt, "shrink" reduces the size until the text fits the box (never below 4 pt), "grow" makes it as large as fits. `invert` draws white text on a black box.',
+  barcode: 'A 1D or stacked barcode, drawn at whole device pixels per module so it scans. Linear symbologies stretch their bars to the box height; `show_text` prints the human-readable digits under linear codes. Stacked and matrix codes keep their own aspect inside the box. Data that the symbology cannot encode (wrong length, check digit, characters) is a hard error and the label will not print.',
+  qr: 'A QR code of `data` with error correction `ecc` (L, M, Q, H). Square modules, centred in the box; make the box square.',
+  image: 'A picture uploaded to PeelPrint, referenced by `asset` (the 64-character SHA-256 of the upload). Dithered to 1 bit. This MCP server cannot upload images; only reuse asset hashes from existing templates.',
+  rect: 'A box. `stroke_mm` is the outline width; `fill: true` fills it black; `radius_mm` rounds the corners.',
+  ellipse: 'An ellipse inside the box. `stroke_mm` outline, `fill` black fill.',
+  line: 'A straight line from (x, y) to (x2, y2), `stroke_mm` thick. It has no w/h.',
+};
+
+/** The guide as Markdown. `model` is model.js. */
+export function formatGuide(model) {
+  const lines = [];
+  const push = (...l) => lines.push(...l);
+  push(
+    '# PeelPrint label template format (version 1)',
+    '',
+    'A label is a JSON template. PeelPrint renders it to a 1-bit (black and white) bitmap at the printer\'s resolution; what `preview_label` shows is exactly what prints.',
+    '',
+    '## Units and coordinates',
+    '',
+    '- Every length is in **millimetres** (floats), except text `size_pt` (points, 1 pt = 1/72 in = 0.3528 mm).',
+    '- The origin is the label\'s **top-left corner in design orientation**: x grows right, y grows down.',
+    '- `media.width_mm` × `media.height_mm` is the label size as you design it (design orientation). Use a size the printer has: `list_printers` gives each label size in design orientation (landscape and portrait) with its printable margins. PeelPrint turns the bitmap to the printer\'s feed direction itself.',
+    '- Keep ink inside the **printable area**: the printer cannot print in its margins (the DYMO address label loses about 5.8 mm at one end), and anything within 0.5 mm of that edge gets a warning.',
+    '- `x, y, w, h` is always the object\'s axis-aligned footprint on the label. `rotate` (0, 90, 180, 270, clockwise) turns the content inside that footprint: rotated 90/270, text runs down the box, laid out in an h-wide, w-tall frame.',
+    '- Objects are drawn in array order; later objects cover earlier ones. Each object needs a unique `id` string (e.g. "o1", "o2").',
+    '- At 300 dpi, 1 mm is 11.8 dots; thin strokes below about 0.2 mm may vanish. Text below about 6 pt is hard to read on a thermal label.',
+    '',
+    '## Template document',
+    '',
+  );
+  for (const [name, spec] of Object.entries(model.TEMPLATE_SCHEMA)) push(describeField(name, spec));
+  push(
+    '',
+    '`peelprint` must be 1. `orientation` is descriptive ("landscape" when width ≥ height). `shape` "rounded" or "ellipse" clips the label to that outline (for round labels).',
+    '',
+    '`media`:',
+  );
+  for (const [name, spec] of Object.entries(model.MEDIA_SCHEMA)) push(describeField(name, spec));
+  push('', '`variables[]` (user-defined fields filled in at print time):');
+  for (const [name, spec] of Object.entries(model.VARIABLE_SCHEMA)) push(describeField(name, spec));
+  push(
+    '',
+    'Unknown keys anywhere make the template read-only in the editor, so do not invent fields.',
+    '',
+    '## Objects',
+    '',
+  );
+  for (const [type, schema] of Object.entries(model.OBJECT_SCHEMA)) {
+    push(`### \`${type}\``, '', OBJECT_NOTES[type] ?? '', '');
+    for (const [name, spec] of Object.entries(schema)) {
+      if (name === 'type') push(`  - \`type\`: "${type}"`);
+      else push(describeField(name, spec));
+    }
+    push('');
+  }
+  push('## Fonts', '', 'Only these bundled fonts exist (`font` must be one of the family names). Any other family is drawn with Inter and reported as a substitution. A weight or italic the family lacks is matched to the nearest face (also reported).', '');
+  for (const f of model.FONTS) {
+    const faces = f.faces.map((face) => `${face.weight}${face.italic ? ' italic' : ''}`).join(', ');
+    push(`- **${f.family}** (${f.use}): ${faces}`);
+  }
+  push('', '## Barcode symbologies (`barcode.symbology`)', '');
+  for (const [key, s] of Object.entries(model.SYMBOLOGIES)) push(`- \`${key}\`: ${s.label} (${s.kind})`);
+  push(
+    '',
+    'For QR codes prefer the `qr` object type.',
+    '',
+    '## Variables',
+    '',
+    '- Write `{{key}}` in a text object\'s `text` or a barcode/QR `data` to insert a value at print time. Declare every user key in `variables` (with an optional `default` and a human `label`).',
+    `- Built-ins (do not declare them): ${model.BUILTIN_VARIABLES.map((v) => `\`{{${v}}}\``).join(', ')}.`,
+    '  - `{{today}}` is the ISO date; `{{today:%d %b %Y}}` formats it strftime-style (%Y %m %d %b %B %a %A %H %M %S …).',
+    '  - `{{time}}` is the current time; `{{n}}` is the serial counter of a batch (`n` in `queue_labels`), `{{n:04}}` zero-pads it.',
+    '- A `{{key}}` that is neither declared nor built in prints as written and is reported as an undefined variable.',
+    '- Escape: `\\{{` prints a literal `{{`. The backslash is special only directly before `{{`. A literal backslash followed by a variable is `\\\\{{key}}`.',
+    '- A variable default may itself use built-ins, e.g. `"default": "{{today}}"`.',
+    '',
+    '## Worked example',
+    '',
+    'A 88.9 × 28.6 mm (DYMO 30252) address-style pantry label with a variable name, a date and a Code 128 barcode:',
+    '',
+    '```json',
+    JSON.stringify(EXAMPLE, null, 2),
+    '```',
+    '',
+    'Workflow: `list_printers` → pick a label size → write the template → `preview_label` (look at the image and fix every warning) → `save_template` → `queue_labels` with values for the variables.',
+  );
+  return lines.join('\n');
+}
+
+export const EXAMPLE = {
+  peelprint: 1,
+  name: 'Pantry jar',
+  media: { width_mm: 88.9, height_mm: 28.6, stock: 'dymo-30252' },
+  orientation: 'landscape',
+  shape: 'rect',
+  variables: [
+    { key: 'item', label: 'Item', default: '' },
+    { key: 'date', label: 'Packed on', default: '{{today:%d %b %Y}}' },
+  ],
+  objects: [
+    { id: 'o1', type: 'text', x: 3, y: 2, w: 70, h: 14, text: '{{item}}', font: 'Inter', size_pt: 24, weight: 700, align: 'left', valign: 'middle', fit: 'shrink' },
+    { id: 'o2', type: 'text', x: 3, y: 17, w: 40, h: 8, text: 'Packed {{date}}', font: 'Atkinson Hyperlegible', size_pt: 10, valign: 'middle' },
+    { id: 'o3', type: 'barcode', x: 46, y: 17, w: 34, h: 8, symbology: 'code128', data: 'PJ-{{n:04}}' },
+    { id: 'o4', type: 'line', x: 3, y: 16, x2: 80, y2: 16, stroke_mm: 0.3 },
+  ],
+};

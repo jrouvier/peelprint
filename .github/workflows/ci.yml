@@ -67,7 +67,37 @@ jobs:
       # versions are pinned here; keep them in step with eslint.config.mjs
       # and CONTRIBUTING.md.
       - run: npm install --no-save --no-package-lock eslint@9 @eslint/js@9 globals@16
-      - run: npx eslint peelprint/static/js
+      - run: npx eslint peelprint/static/js mcp/src mcp/test
+
+  # The optional MCP server (mcp/): its tests start the real PeelPrint server
+  # and the fake IPP printer, so Python and PeelPrint are installed too.
+  mcp:
+    name: MCP server (Node ${{ matrix.node-version }}, ${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest]
+        node-version: ["24"]
+    defaults:
+      run:
+        working-directory: mcp
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - run: python -m pip install -e .
+        working-directory: .
+      - uses: actions/setup-node@v5
+        with:
+          node-version: ${{ matrix.node-version }}
+          cache: npm
+          cache-dependency-path: mcp/package-lock.json
+      - run: npm ci
+      - run: npm test
+        env:
+          PEELPRINT_PYTHON: python
 
   package:
     name: build and install the wheel

@@ -225,6 +225,48 @@ resize handles, snapping and undo stack. It's a few hundred lines and avoids
 Fabric.js or Konva weight. Contributors can clone and run with no Node.js.
 Node is used only for optional dev tooling (eslint, Playwright tests).
 
+**D9. A shared print queue on the server.** Labels can be collected and
+printed together later, by people in the web app and by MCP clients (D10).
+- The queue is `queue.json` in the data directory, written atomically like
+  everything else. Item: `{id, added, source, name, template, slug, vars, n,
+  copies}`. `template` is a full snapshot taken when the label is queued, so
+  what was queued is what prints even if the template is edited or deleted
+  later. `source` is `"ui"`, `"mcp"` or any short string (`"api"` when absent).
+- `GET/POST/DELETE /api/queue` and `DELETE /api/queue/{id}` (§5). Items are
+  validated like saved templates; the queue holds at most 500 items and 16 MB.
+  `GET` carries an ETag, so the page polls it cheaply.
+- Rendering stays in the client (D1). `POST /api/printers/{id}/print` takes an
+  optional `queue_id`: it is refused when the item is no longer queued (so two
+  clients printing the same queue do not print a label twice, apart from a
+  narrow race), and the item is removed once the printer accepted the job.
+  A stopped or failed "Print all" therefore resumes with what is left. History
+  entries record `queue_id` and `queue_source`.
+- "Print all" uses the same preflight as a batch: every item is rendered first;
+  hard issues (including a label size the selected printer does not have)
+  block the run and name the items, soft issues ask.
+
+**D10. An MCP server, in Node, beside the Python server.** `mcp/` lets an LLM
+design labels, preview the exact bitmap, save templates and queue labels.
+- It is a separate Node program with its own `package.json` and lockfile, so
+  Node and npm packages are needed only by people who use it. The Python server
+  stays standard-library only and the frontend stays build-free.
+- It renders with the frontend's pure core (render.js, barcode.js, model.js,
+  vars.js, bitmap.js, dither.js) on `@napi-rs/canvas` (Skia, prebuilt for
+  macOS arm64/x64 and Linux x64/arm64). Logic both need lives in pure modules
+  with unit tests rather than in `main.js`: `geometry.js` (media matching,
+  page rotation, design margins, margin warnings) and `preflight.js` (hard and
+  soft issues, the print request body).
+- Fonts: Skia loads the bundled WOFF2 files directly. @napi-rs/canvas draws
+  every face of a multi-face family with the same face, so each face is
+  registered under its own name and the context rewrites `ctx.font` to it.
+  Text may differ from Chromium by the odd dot; the PNG preview is exactly the
+  bitmap this path prints.
+- It talks to PeelPrint over the HTTP API as a script would (JSON, no Origin),
+  with optional basic auth. Transports: stdio and stateless Streamable HTTP
+  (Host allow-list, cross-origin refusal, optional bearer token).
+- By default it can only queue; `--allow-print` registers the print tools.
+  There are no tools to delete templates or change printer settings.
+
 ## 4. Template format (v1)
 
 All lengths are in **millimetres** (floats). The origin is the label's top-left,
@@ -301,6 +343,8 @@ application/json` and pass the Origin/Host check (CSRF defence, §8).
 | GET | `/api/assets/{hash}` | Serve the asset |
 | GET | `/api/stock` | The label stock catalog |
 | GET | `/api/history` | Last N prints |
+| GET/POST/DELETE | `/api/queue` | The shared print queue (D9): list, add `{items: [...]}`, clear |
+| DELETE | `/api/queue/{id}` | Remove one queued label |
 | GET | `/healthz` | Liveness, for Docker and systemd |
 
 - 1-bit encoding packs MSB-first, rows padded to bytes. This is 8× smaller than
@@ -426,6 +470,7 @@ peelprint/
 │       └── vendor/bwip-js/
 ├── tests/                    # pytest: ipp codec, pdf, store, api (with a fake IPP server), csrf
 ├── e2e/                      # optional Playwright smoke tests against a fake IPP printer
+├── mcp/                      # optional MCP server (Node, own package.json), D10
 ├── contrib/
 │   ├── peelprint.service     # systemd unit (DynamicUser=yes, StateDirectory=peelprint)
 │   ├── Dockerfile            # python:3.13-slim, non-root, VOLUME /data, EXPOSE 8080
@@ -522,7 +567,9 @@ release.
   - server-side rendering for headless printing: `POST
     /api/templates/{slug}/print {vars}` for Home Assistant and scripts. Run
     `render.js` in a minimal JS runtime, or port it to Python with optional
-    Pillow.
+    Pillow. **Partly addressed** by the MCP server (D10), which runs
+    `render.js` in Node on a native canvas; the Python server still has no
+    renderer of its own.
   - continuous and variable-length media
   - ZPL output for Zebra printers without CUPS
   - an MQTT print trigger

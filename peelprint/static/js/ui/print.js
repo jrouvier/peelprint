@@ -4,7 +4,8 @@
 // serial counter {{n}}.
 
 import { h, clear, icon, field, numberInput, openDialog, pickFile, fmtSize } from './dom.js';
-import { computeGeometry, marginWarnings, confirmIssues } from '../main.js';
+import { confirmIssues } from '../main.js';
+import { computeGeometry, marginWarnings } from '../geometry.js';
 import { parseBatch } from '../csv.js';
 import { clone } from '../model.js';
 import { bitmapToRGBA } from '../bitmap.js';
@@ -164,6 +165,8 @@ export function openPrintDialog(app) {
     clear(printBtn);
     printBtn.append(icon('print'), tab === 'single' ? (copies > 1 ? `Print ${copies} copies` : 'Print') : `Print ${total} label${total === 1 ? '' : 's'}`);
     printBtn.disabled = busy || !list.length || !geo.media;
+    queueBtn.disabled = busy || !list.length;
+    queueBtn.lastChild.textContent = list.length > 1 ? `Add ${list.length} to queue` : 'Add to queue';
   }
   async function renderPreview() {
     const mine = ++ticket;
@@ -218,6 +221,18 @@ export function openPrintDialog(app) {
   // Closing the dialog abandons a check in progress; a batch already being sent carries on (its toast has Stop).
   dlg.closed.then(() => { gone = true; if (checking) stopFlag = true; });
   const cancelBtn = h('button.btn', { type: 'button', onclick: () => dlg.close() }, 'Cancel');
+  const queueBtn = h('button.btn', {
+    type: 'button', title: 'Add these labels to the print queue instead of printing them now',
+    onclick: async () => {
+      const list = items();
+      if (!list.length || busy) return;
+      if (tab === 'single') app.rememberValues({ ...values });
+      setBusy(true);
+      const added = await app.addToQueue(list, { template, slug, copies });
+      setBusy(false);
+      if (added) dlg.close();
+    },
+  }, icon('queue'), 'Add to queue');
   const setBusy = (on) => {
     busy = on;
     for (const el of dlg.body.querySelectorAll('input, textarea, select, .tab, .print-form button')) {
@@ -225,6 +240,7 @@ export function openPrintDialog(app) {
     }
     copiesInput.input.disabled = on;
     cancelBtn.disabled = on;
+    queueBtn.disabled = on;
     if (on) printBtn.disabled = true;
     else updateButton();
   };
@@ -307,7 +323,7 @@ export function openPrintDialog(app) {
       h('p.print-target', `${printer.name}, ${geo.media ? geo.media.name : fmtSize(geo.labelW, geo.labelH)}`)));
   dlg.el.append(h('div.dialog-footer',
     copiesField, h('span.status-gap'),
-    cancelBtn, printBtn));
+    cancelBtn, queueBtn, printBtn));
 
   // Enter in a single-line field prints, as a form would.
   singlePane.addEventListener('keydown', (e) => {

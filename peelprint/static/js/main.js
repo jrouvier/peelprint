@@ -5,13 +5,14 @@
 import { api, ApiError, withRetry } from './api.js';
 import { Editor, imageCache, prepareResources } from './editor.js';
 import {
-  newTemplate, loadTemplate, serializeTemplate, validateTemplate, clone, orientationOf, objectBounds, OBJECT_TYPES,
+  newTemplate, loadTemplate, serializeTemplate, validateTemplate, clone, orientationOf, OBJECT_TYPES,
 } from './model.js';
 import { renderDetailed } from './render.js';
 import { checkVariables } from './vars.js';
-import { prepareUpload } from './bitmap.js';
+import { computeGeometry, matchMedia, marginWarnings, printBlocker } from './geometry.js';
+import { labelIssues, LabelProblem, issueLines, runPreflight, printRequest, geometryIssue } from './preflight.js';
 import { prepareAssetUpload, loadImage } from './assets.js';
-import { h, toast, confirmDialog, openDialog, pickFile, downloadText, fmtSize } from './ui/dom.js';
+import { h, toast, confirmDialog, openDialog, pickFile, downloadText } from './ui/dom.js';
 import { mountTopbar } from './ui/topbar.js';
 import { mountRail } from './ui/rail.js';
 import { mountPanel } from './ui/panel.js';
@@ -49,243 +50,19 @@ export function slugify(name) {
   return s || 'label';
 }
 
-// ------------------------------------------------------------ geometry ---
-//
-// Templates are in DESIGN orientation; printer media are in PAGE orientation
-// (width across the print head, height along the feed). `feed_rotation` (D6)
-// is the clockwise turn that takes the design bitmap to the page bitmap for a
-// label designed across the feed (the usual landscape label on a portrait
-// page). A label designed the other way round on the same media needs a
-// quarter turn less, so a design is never squeezed into the wrong aspect.
-
-const close = (a, b, tol) => Math.abs(a - b) <= tol;
-
-/** The printer media item a template's media corresponds to, or null. */
-export function matchMedia(templateMedia, mediaList) {
-  if (!templateMedia || !mediaList) return null;
-  const { width_mm: w, height_mm: h, stock } = templateMedia;
-  let best = null;
-  for (const m of mediaList) {
-    const d = Math.min(
-      Math.max(Math.abs(m.width_mm - w), Math.abs(m.height_mm - h)),
-      Math.max(Math.abs(m.width_mm - h), Math.abs(m.height_mm - w)),
-    );
-    const sameStock = Boolean(stock) && (m.stock === stock || (m.stock_also ?? []).includes(stock));
-    if (d > (sameStock ? 1.5 : 0.5)) continue;
-    const rank = d - (sameStock ? 10 : 0);
-    if (!best || rank < best.rank) best = { rank, m };
-  }
-  return best ? best.m : null;
-}
-
-/** Clockwise rotation (0/90/180/270) from design to page for this template on this media. */
-export function pageRotation(templateMedia, media, feedRotation) {
-  const r = ((Number(feedRotation) || 0) % 360 + 360) % 360;
-  const square = close(media.width_mm, media.height_mm, 0.5);
-  if (square) return r;
-  const designWide = templateMedia.width_mm >= templateMedia.height_mm;
-  const pageWide = media.width_mm >= media.height_mm;
-  const needSwap = designWide !== pageWide;
-  const swaps = r % 180 === 90;
-  if (swaps === needSwap) return r;
-  return swaps ? r - 90 : r + 90;
-}
-
-/** Page-orientation margins turned into design orientation. */
-export function designMargins(pageMargins, rotation) {
-  if (!pageMargins) return null;
-  const sides = ['top', 'right', 'bottom', 'left'];
-  const out = {};
-  sides.forEach((side, i) => {
-    out[side] = pageMargins[sides[(i + rotation / 90) % 4]] ?? 0;
-  });
-  return out;
-}
-
-/**
- * Everything needed to draw and print `template` on `printer`:
- * { dpi, dpiParam, media, rotation, labelW, labelH, widthPx, heightPx,
- *   margins, problem }. `media` is null when the printer has no such size
- * (or there is no printer); the label then takes the template's own size.
- */
-export function computeGeometry(template, printer) {
-  const caps = printer?.capabilities ?? null;
-  const tm = template.media;
-  const geo = {
-    dpi: 300, dpiParam: null, media: null, rotation: 0, labelW: tm.width_mm, labelH: tm.height_mm,
-    widthPx: null, heightPx: null, margins: null, problem: null,
-  };
-  if (!printer) {
-    geo.problem = 'No printer is set up yet.';
-    return geo;
-  }
-  if (!caps) {
-    geo.problem = `${printer.name} is offline${printer.error ? `: ${printer.error}` : '.'}`;
-    return geo;
-  }
-  const rd = caps.resolution_default;
-  let atDefault = true;
-  if (rd && rd.x === rd.y) geo.dpi = rd.x;
-  else {
-    const sq = (caps.resolutions ?? []).find((r) => r.x === r.y);
-    if (sq) {
-      geo.dpi = sq.x;
-      geo.dpiParam = sq.x;
-      atDefault = false;
-    } else if (rd) {
-      geo.dpi = rd.x;
-      geo.problem = `${printer.name} only reports a ${rd.x}×${rd.y} dpi resolution, which is not supported.`;
-    } else geo.problem = `${printer.name} does not report its resolution.`;
-  }
-  const media = matchMedia(tm, caps.media);
-  if (!media) {
-    geo.problem = geo.problem ?? `${printer.name} has no ${fmtSize(tm.width_mm, tm.height_mm)} label. Choose one of its label sizes to print.`;
-    return geo;
-  }
-  geo.media = media;
-  geo.rotation = pageRotation(tm, media, printer.settings?.feed_rotation ?? 90);
-  const swap = geo.rotation % 180 === 90;
-  const px = (mm) => Math.max(1, Math.round((mm / 25.4) * geo.dpi));
-  const pageW = atDefault && media.width_px ? media.width_px : px(media.width_mm);
-  const pageH = atDefault && media.height_px ? media.height_px : px(media.height_mm);
-  geo.labelW = swap ? media.height_mm : media.width_mm;
-  geo.labelH = swap ? media.width_mm : media.height_mm;
-  geo.widthPx = swap ? pageH : pageW;
-  geo.heightPx = swap ? pageW : pageH;
-  geo.margins = designMargins(media.margins_mm, geo.rotation);
-  return geo;
-}
-
-// ----------------------------------------------------------------- app ---
-
-/** Render problems that must never reach the printer: the label would be wrong. */
-export const HARD_CODES = new Set(['barcode-error', 'image-missing', 'object-error', 'unknown-object-type', 'font-failed']);
-/** Problems the user may knowingly print through. */
-export const SOFT_CODES = new Set(['barcode-too-small', 'font-substituted']);
-
-const TYPE_NAMES = { text: 'Text', barcode: 'Barcode', qr: 'QR code', image: 'Image', rect: 'Box', line: 'Line', ellipse: 'Ellipse' };
-
-/**
- * The blocking and "print anyway" problems of one rendered label, as
- * [{ hard, code, message }]. Text overflow, undefined variables and margin
- * warnings are not listed: they stay ordinary warnings.
- */
-export function labelIssues(template, result, resources) {
-  const out = [];
-  for (const f of resources?.failedFonts ?? []) {
-    out.push({ hard: true, code: 'font-failed', message: `The font ${f.family} ${f.weight}${f.italic ? ' italic' : ''} could not be loaded, so text would print in the wrong typeface.` });
-  }
-  for (const w of result?.warnings ?? []) {
-    const hard = HARD_CODES.has(w.code);
-    if (!hard && !SOFT_CODES.has(w.code)) continue;
-    const obj = template.objects.find((o) => o.id === w.objectId);
-    const what = obj ? TYPE_NAMES[obj.type] ?? obj.type : null;
-    out.push({ hard, code: w.code, message: what ? `${what}: ${w.message}` : w.message });
-  }
-  return out;
-}
-
-/** An Error for a label that was held back; `issues` says why. */
-export class LabelProblem extends Error {
-  constructor(issues) {
-    super(issues[0].message);
-    this.name = 'LabelProblem';
-    this.issues = issues;
-  }
-}
-
-const breathe = () => new Promise((r) => setTimeout(r, 0));
-
-/** How close ink may come to the printable boundary before we say so (D6). */
-export const MARGIN_CLEARANCE_MM = 0.5;
-
-/**
- * Soft warnings for ink the printer will clip or nearly clip. The printer
- * prints nothing outside its advertised margins, so every object with black
- * dots outside the printable area, or within MARGIN_CLEARANCE_MM of its edge,
- * gets a warning. Works on the rendered bitmap, so it is the ink that counts
- * and not the object's frame: a text box may overhang as long as its glyphs
- * do not. `bitmap` is in design orientation, like `geo.margins`.
- * `renderAlone(obj)` may return a bitmap of one object by itself.
- */
-export function marginWarnings(template, bitmap, geo, renderAlone = null) {
-  const m = geo?.margins;
-  if (!m || !bitmap || !geo.labelW || !geo.labelH) return [];
-  const sx = bitmap.width / geo.labelW;
-  const sy = bitmap.height / geo.labelH;
-  // Printable area in dots, and the same shrunk by the clearance.
-  const hard = { x0: Math.round(m.left * sx), y0: Math.round(m.top * sy), x1: bitmap.width - Math.round(m.right * sx), y1: bitmap.height - Math.round(m.bottom * sy) };
-  const soft = { x0: Math.round((m.left + MARGIN_CLEARANCE_MM) * sx), y0: Math.round((m.top + MARGIN_CLEARANCE_MM) * sy), x1: bitmap.width - Math.round((m.right + MARGIN_CLEARANCE_MM) * sx), y1: bitmap.height - Math.round((m.bottom + MARGIN_CLEARANCE_MM) * sy) };
-  const inkIn = (x0, y0, x1, y1, safe, from = bitmap) => {
-    const bitmap = from;
-    // Any black dot in [x0,x1) x [y0,y1) that lies outside `safe`?
-    for (let y = y0; y < y1; y++) {
-      const rowSafe = y >= safe.y0 && y < safe.y1;
-      const row = y * bitmap.width;
-      for (let x = x0; x < x1; x++) {
-        if (rowSafe && x >= safe.x0 && x < safe.x1) { x = Math.min(x1, safe.x1) - 1; continue; }
-        if (bitmap.data[row + x]) return true;
-      }
-    }
-    return false;
-  };
-  const out = [];
-  for (const obj of template.objects) {
-    const b = objectBounds(obj);
-    const pad = obj.type === 'line' ? (obj.stroke_mm ?? 0.3) / 2 : 0;
-    const x0 = Math.max(0, Math.floor((b.x - pad) * sx));
-    const y0 = Math.max(0, Math.floor((b.y - pad) * sy));
-    const x1 = Math.min(bitmap.width, Math.ceil((b.x + b.w + pad) * sx));
-    const y1 = Math.min(bitmap.height, Math.ceil((b.y + b.h + pad) * sy));
-    if (x0 >= soft.x0 && y0 >= soft.y0 && x1 <= soft.x1 && y1 <= soft.y1) continue;
-    if (!inkIn(x0, y0, x1, y1, soft)) continue;
-    // Something is inked there. When objects overlap, draw this one by itself
-    // so another object's ink is not blamed on it.
-    let own = bitmap;
-    if (renderAlone && template.objects.length > 1) {
-      try {
-        own = renderAlone(obj) ?? bitmap;
-      } catch { /* fall back to the shared picture */ }
-    }
-    if (inkIn(x0, y0, x1, y1, hard, own)) {
-      out.push({ code: 'outside-printable', objectId: obj.id, message: 'Part of this is in the hatched edge, where the printer cannot print. It will be cut off.' });
-    } else if (inkIn(x0, y0, x1, y1, soft, own)) {
-      out.push({ code: 'near-printable-edge', objectId: obj.id, message: `This comes within ${MARGIN_CLEARANCE_MM} mm of the edge of the printable area and may be cut off.` });
-    }
-  }
-  return out;
-}
-
-/** The lines of a preflight report, grouped so a long batch stays readable. */
-export function issueLines(list, total, limit = 12) {
-  // Same problem on many rows reads as one line with the rows listed.
-  const groups = new Map();
-  for (const i of list) {
-    if (!groups.has(i.message)) groups.set(i.message, []);
-    groups.get(i.message).push(i.row);
-  }
-  const lines = [];
-  for (const [message, rows] of groups) {
-    const uniq = [...new Set(rows)];
-    let where = '';
-    if (total > 1) {
-      where = uniq.length === total ? 'Every row: '
-        : `Row${uniq.length === 1 ? '' : 's'} ${uniq.slice(0, 8).join(', ')}${uniq.length > 8 ? ` and ${uniq.length - 8} more` : ''}: `;
-    }
-    lines.push(`${where}${message}`);
-  }
-  const more = lines.length - limit;
-  return more > 0 ? [...lines.slice(0, limit), `…and ${more} more problem${more === 1 ? '' : 's'}`] : lines;
-}
+// Geometry (geometry.js) and preflight (preflight.js) are shared with the
+// MCP server; they are re-exported here for older callers.
+export { matchMedia, pageRotation, designMargins, computeGeometry, marginWarnings, MARGIN_CLEARANCE_MM } from './geometry.js';
+export { HARD_CODES, SOFT_CODES, labelIssues, LabelProblem, issueLines } from './preflight.js';
 
 /**
  * Show what preflight found. Resolves true when printing may go ahead: no
  * problems, or only soft ones and the user chose "Print anyway".
  */
-export async function confirmIssues(report, total) {
+export async function confirmIssues(report, total, { noun = 'Row' } = {}) {
   if (!report.hard.length && !report.soft.length) return true;
   const blocked = report.hard.length > 0;
-  const list = (items) => h('ul.issue-list', issueLines(items, total).map((line) => h('li', line)));
+  const list = (items) => h('ul.issue-list', issueLines(items, total, 12, { noun }).map((line) => h('li', line)));
   const body = h('div.issues',
     h('p.dialog-message', blocked
       ? (total > 1 ? 'Nothing was sent. Some labels would print wrong:' : 'Nothing was sent. This label would print wrong:')
@@ -319,6 +96,9 @@ class App extends EventTarget {
     this.geo = null;
     this.warnings = [];
     this.setupDismissed = Boolean(lsGet(LS.setupDismissed, false));
+    this.queue = [];
+    this.queueMax = 500;
+    this.queueEtag = null;
   }
 
   emit(type, detail) {
@@ -771,10 +551,7 @@ class App extends EventTarget {
 
   /** Why printing is not possible right now, or null. */
   printBlocker(geo = this.geo, printer = this.printer) {
-    if (!printer) return 'Set up a printer first.';
-    if (geo.problem) return geo.problem;
-    if (printer.resolved?.format_error) return printer.resolved.format_error;
-    return null;
+    return printBlocker(geo, printer);
   }
 
   /**
@@ -798,27 +575,7 @@ class App extends EventTarget {
    * shouldStop() ends it early.
    */
   async preflight(template, items, geo, { onProgress = null, shouldStop = null } = {}) {
-    const hard = [];
-    const soft = [];
-    let last = performance.now();
-    let checked = 0;
-    for (let i = 0; i < items.length; i++) {
-      if (shouldStop && shouldStop()) return { hard, soft, checked, stopped: true };
-      let issues;
-      try {
-        issues = (await this.renderLabel(template, items[i].vars, items[i].n, geo)).issues;
-      } catch (e) {
-        issues = [{ hard: true, code: 'object-error', message: `This label cannot be drawn: ${e.message}` }];
-      }
-      for (const issue of issues) (issue.hard ? hard : soft).push({ row: i + 1, ...issue });
-      checked = i + 1;
-      if (performance.now() - last > 30 || i === items.length - 1) {
-        if (onProgress) onProgress(checked, items.length);
-        await breathe();
-        last = performance.now();
-      }
-    }
-    return { hard, soft, checked, stopped: false };
+    return runPreflight(items, async (item) => (await this.renderLabel(template, item.vars, item.n, geo)).issues, { onProgress, shouldStop });
   }
 
   /**
@@ -848,25 +605,14 @@ class App extends EventTarget {
   }
 
   /** Render and submit one label. Resolves to the server's print result. */
-  async sendLabel({ template, slug, printer, geo, vars, n, copies, recordSerial, format, allowSoft = false }) {
+  async sendLabel({ template, slug, printer, geo, vars, n, copies, recordSerial, format, allowSoft = false, queueId = null }) {
     const result = await this.renderLabel(template, vars, n, geo);
     // Last line of defence: a label with a placeholder on it is never uploaded.
     const blocking = result.issues.filter((i) => i.hard || !allowSoft);
     if (blocking.length) throw new LabelProblem(blocking);
-    const upload = prepareUpload(result.bitmap, { feedRotation: geo.rotation, encoding: '1bit' });
-    const body = {
-      media: geo.media.keyword,
-      width_px: upload.width_px,
-      height_px: upload.height_px,
-      bitmap_b64: upload.bitmap_b64,
-      encoding: upload.encoding,
-      copies,
-      job_name: template.name,
-      vars: recordSerial ? { ...vars, n } : { ...vars },
-    };
-    if (slug) body.template = slug;
-    if (geo.dpiParam) body.dpi = geo.dpiParam;
-    if (format) body.format = format;
+    const body = printRequest(result.bitmap, geo, {
+      copies, jobName: template.name, vars: recordSerial ? { ...vars, n } : vars, slug, format, queueId,
+    });
     return withRetry(() => api.print(printer.id, body));
   }
 
@@ -1021,6 +767,157 @@ class App extends EventTarget {
     await this.checkedPrint([{ vars, n: Number(n) || 1 }], { template, slug: entry.template, printer, copies: entry.copies ?? 1 });
   }
 
+  // -- queue -------------------------------------------------------------
+  //
+  // The shared print queue (DESIGN.md D9) lives on the server. Each item is a
+  // snapshot of its template, so what was queued is what prints.
+
+  /** Fetch the queue; emits 'queue' when it changed. */
+  async loadQueue() {
+    try {
+      const res = await api.queue(this.queueEtag);
+      if (!res) return;
+      this.queue = res.items;
+      this.queueMax = res.max_items;
+      this.queueEtag = res.etag;
+      this.emit('queue');
+    } catch { /* the printer poll reports an unreachable server */ }
+  }
+
+  /**
+   * Add labels of `template` to the queue: items = [{ vars, n }].
+   * Resolves to the created queue items, or null when nothing was added.
+   */
+  async addToQueue(items, { template = clone(this.template), slug = this.dirty ? null : this.doc.slug, copies = this.copies } = {}) {
+    if (!items.length) return null;
+    const recordSerial = checkVariables(template).builtins.includes('n');
+    const body = items.map(({ vars, n }) => ({
+      template, slug: slug ?? null, name: template.name, vars: { ...vars }, n: recordSerial ? n : 1, copies, source: 'ui',
+    }));
+    try {
+      const res = await api.addToQueue(body);
+      this.queueEtag = null;
+      await this.loadQueue();
+      const count = res.items.length;
+      toast(count === 1 ? `Added “${template.name}” to the queue` : `Added ${count} labels to the queue`, {
+        kind: 'success', detail: `${res.count} label${res.count === 1 ? '' : 's'} waiting`,
+        actions: [{ label: 'Open queue', onSelect: (t) => { t.close(); this.openActivity('queue'); } }],
+      });
+      return res.items;
+    } catch (e) {
+      toast(`Not added to the queue: ${e.message}`, { kind: 'error' });
+      return null;
+    }
+  }
+
+  /** The Queue button: the open label with its last-used values and the copies. */
+  async queueCurrent() {
+    if (!this.template) return;
+    const values = {};
+    const remembered = this.rememberedValues();
+    for (const v of this.template.variables ?? []) values[v.key] = remembered[v.key] ?? v.default ?? '';
+    await this.addToQueue([{ vars: values, n: 1 }]);
+  }
+
+  async removeFromQueue(id) {
+    try {
+      await api.removeFromQueue(id);
+    } catch (e) {
+      if (e.status !== 404) toast(`Not removed: ${e.message}`, { kind: 'error' });
+    }
+    this.queueEtag = null;
+    await this.loadQueue();
+  }
+
+  async clearQueue() {
+    const n = this.queue.length;
+    const ok = await confirmDialog({
+      title: 'Clear the queue', message: `Remove all ${n} label${n === 1 ? '' : 's'} from the queue? Nothing is printed.`,
+      confirmLabel: 'Clear queue', danger: true,
+    });
+    if (!ok) return;
+    try {
+      await api.clearQueue();
+    } catch (e) {
+      toast(`The queue was not cleared: ${e.message}`, { kind: 'error' });
+    }
+    this.queueEtag = null;
+    await this.loadQueue();
+  }
+
+  /** Render one queued item for `printer`: { geo, result } or { geo, issues } when it cannot go there. */
+  async renderQueueItem(item, printer = this.printer) {
+    const geo = computeGeometry(item.template, printer);
+    const blocked = geometryIssue(printBlocker(geo, printer));
+    if (blocked) return { geo, issues: [blocked] };
+    const result = await this.renderLabel(item.template, item.vars ?? {}, item.n ?? 1, geo);
+    return { geo, result, issues: result.issues };
+  }
+
+  /**
+   * Print queued items in order (Print all). Every item is rendered and
+   * checked first, as a batch is: hard problems block and name the items,
+   * soft ones ask. Each label is sent with its queue_id, so the server drops
+   * it from the queue once printed and a stopped run resumes with what is
+   * left. opts: { printer, onProgress(done, total), onCheck(done, total),
+   * shouldStop() }. Resolves to { sent, total, stopped, error, checked }.
+   */
+  async printQueue(items, opts = {}) {
+    const printer = opts.printer ?? this.printer;
+    const total = items.length;
+    const out = { sent: 0, total, stopped: false, error: null, checked: false };
+    if (!printer) {
+      toast('Not printed: set up a printer first.', { kind: 'error' });
+      return out;
+    }
+    const label = (item, i) => `${i + 1} (“${item.name}”)`;
+    const report = await runPreflight(items, async (item) => (await this.renderQueueItem(item, printer)).issues, {
+      rowOf: label, shouldStop: opts.shouldStop, onProgress: opts.onCheck,
+    });
+    if (report.stopped) {
+      out.stopped = true;
+      return out;
+    }
+    if (!(await confirmIssues(report, total, { noun: 'Item' }))) return out;
+    out.checked = true;
+    const stopAction = { label: 'Stop', onSelect: () => { out.stopped = true; } };
+    const status = toast(`Printing ${total} queued label${total === 1 ? '' : 's'}…`, { kind: 'busy', actions: [stopAction] });
+    const jobs = [];
+    for (const item of items) {
+      if (out.stopped || (opts.shouldStop && opts.shouldStop())) {
+        out.stopped = true;
+        break;
+      }
+      try {
+        const geo = computeGeometry(item.template, printer);
+        const res = await this.sendLabel({
+          template: item.template, slug: item.slug, printer, geo, vars: item.vars ?? {}, n: item.n ?? 1,
+          copies: item.copies ?? 1, recordSerial: checkVariables(item.template).builtins.includes('n'),
+          allowSoft: true, queueId: item.id,
+        });
+        jobs.push(res.job_id);
+      } catch (e) {
+        // Printed from somewhere else meanwhile: nothing to do for this one.
+        if (e.code === 'queue_item_not_found') continue;
+        out.error = e;
+        break;
+      }
+      out.sent += 1;
+      if (opts.onProgress) opts.onProgress(out.sent, total);
+      status.update(`Printing ${total} queued labels…`, { kind: 'busy', detail: `${out.sent} of ${total} sent`, actions: [stopAction] });
+    }
+    this.queueEtag = null;
+    this.loadQueue();
+    this.emit('printed');
+    this.loadPrinters({ quiet: true });
+    if (out.error) {
+      status.update(`Stopped after ${out.sent} of ${total} queued labels: ${out.error.message}`, { kind: 'error', timeout: 0 });
+    } else if (jobs.length) {
+      this.followJobs(printer, jobs, status, { stoppedAt: out.stopped ? out.sent : null, total });
+    } else status.close();
+    return out;
+  }
+
   // -- start -------------------------------------------------------------
 
   async start() {
@@ -1082,8 +979,17 @@ class App extends EventTarget {
     setInterval(() => {
       if (!document.hidden) this.loadPrinters({ quiet: true });
     }, 8000);
+    // The queue is shared (an MCP client may add to it), so it is polled too;
+    // the ETag keeps an unchanged queue cheap.
+    this.loadQueue();
+    setInterval(() => {
+      if (!document.hidden) this.loadQueue();
+    }, 4000);
     document.addEventListener('visibilitychange', () => {
-      if (!document.hidden) this.loadPrinters({ quiet: true });
+      if (!document.hidden) {
+        this.loadPrinters({ quiet: true });
+        this.loadQueue();
+      }
     });
   }
 

@@ -84,6 +84,21 @@ export const api = {
   }),
   stock: () => request('GET', '/api/stock').then((d) => d.stock),
   history: (limit = 50) => request('GET', `/api/history?limit=${limit}`).then((d) => d.history),
+  /**
+   * The shared print queue. With the ETag of the last answer, resolves to
+   * null when nothing changed (304), else to { items, count, max_items, etag }.
+   */
+  queue: async (etag = null) => {
+    const res = await fetch('/api/queue', { cache: 'no-store', headers: etag ? { 'If-None-Match': etag } : {} })
+      .catch(() => { throw new ApiError('The PeelPrint server cannot be reached.', { code: 'network' }); });
+    if (res.status === 304) return null;
+    const data = await res.json().catch(() => null);
+    if (!res.ok) throw new ApiError(data?.error ?? `Request failed (${res.status})`, { status: res.status, code: data?.code ?? 'http' });
+    return { ...data, etag: res.headers.get('ETag') };
+  },
+  addToQueue: (items) => request('POST', '/api/queue', { items }),
+  removeFromQueue: (id) => request('DELETE', `/api/queue/${enc(id)}`),
+  clearQueue: () => request('DELETE', '/api/queue'),
 };
 
 /**

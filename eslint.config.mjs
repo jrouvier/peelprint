@@ -1,15 +1,15 @@
-// ESLint flat config for the frontend modules. Development tooling only:
+// ESLint flat config for the frontend modules and the MCP server. Development tooling only:
 // nothing here is needed to run PeelPrint, and there is no package.json.
 //
 //   npm install --no-save --no-package-lock eslint@9 @eslint/js@9 globals@16
-//   npx eslint peelprint/static/js
+//   npx eslint peelprint/static/js mcp/src mcp/test
 import js from '@eslint/js';
 import globals from 'globals';
 
 export default [
   {
     // Third-party code is vendored unmodified and is not linted.
-    ignores: ['peelprint/static/vendor/**', 'node_modules/**'],
+    ignores: ['peelprint/static/vendor/**', '**/node_modules/**'],
   },
   js.configs.recommended,
   {
@@ -38,7 +38,7 @@ export default [
     },
   },
   {
-    files: ['tests-js/**/*.mjs', 'eslint.config.mjs'],
+    files: ['tests-js/**/*.mjs', 'eslint.config.mjs', 'mcp/**/*.js', 'mcp/**/*.mjs'],
     languageOptions: {
       ecmaVersion: 'latest',
       sourceType: 'module',

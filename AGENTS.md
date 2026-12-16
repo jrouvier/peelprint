@@ -18,7 +18,8 @@ changes.
   queries (Get-Printer-Attributes) to a real printer are acceptable only when
   the user has pointed you at it.
 - **The server has no runtime dependencies.** Python 3.11+ standard library
-  only. pytest and ruff are dev dependencies.
+  only. pytest and ruff are dev dependencies. Node and npm packages belong
+  only to `mcp/` (optional) and dev tooling.
 - **The frontend has no build step and no runtime dependencies** beyond the
   vendored bwip-js. Plain ES modules served as-is; nothing loads from a CDN
   (the CSP forbids it). Node is dev tooling only.
@@ -38,13 +39,15 @@ changes.
   - `ipp.py`: IPP/2.0 encoder, decoder and client.
   - `pdf.py`, `pwgraster.py`: bitmap to PDF (1-bit stencil mask) or PWG raster.
   - `printers.py`: printer registry, capability cache, stock catalog matching.
-  - `store.py`: templates, assets, history, settings; atomic writes.
+  - `store.py`: templates, assets, history, settings, print queue; atomic writes.
   - `patterns.py`: server-rendered calibration and pixel test patterns.
   - `config.py`, `__main__.py`: config loading and the CLI.
   - `data/stock.json`: the label stock catalog.
 - `peelprint/static/`: the frontend.
   - Pure core in `js/`: `model.js`, `vars.js`, `render.js`, `barcode.js`,
-    `dither.js`, `bitmap.js`, `csv.js`.
+    `dither.js`, `bitmap.js`, `csv.js`, `geometry.js` (media matching,
+    orientation, margins), `preflight.js` (hard/soft issues, print body).
+    The MCP server imports these too: keep them free of DOM access.
   - Browser-only helpers in `js/`: `fonts.js`, `assets.js`.
   - The app: `index.html`, `app.css`, `js/main.js`, `js/editor.js`,
     `js/api.js`, `js/ui/`.
@@ -55,6 +58,10 @@ changes.
 - `tests-js/`: node unit tests for the frontend core.
 - `e2e/`: optional Playwright smoke and renderer golden tests, with their own
   `package.json`.
+- `mcp/`: the optional MCP server (Node, own `package.json` and lockfile;
+  DESIGN.md D10). `src/cli.js` (transports), `src/server.js` (tools),
+  `src/renderer.js` (core on @napi-rs/canvas), `src/guide.js` (format guide
+  generated from `model.js`), `src/peelprint.js` (HTTP client), `test/`.
 - `contrib/`: systemd unit, Dockerfile, compose example, Proxmox LXC recipe.
 
 ## Commands
@@ -69,12 +76,16 @@ node --test tests-js/                 # Node >= 22.7
 .venv/bin/python -m tests.fakeipp --port 8631 --save-dir /tmp/pp-docs
 .venv/bin/peelprint serve --config /path/to/config.toml
 
+# MCP server (from mcp/): starts the server and fake printer itself
+npm ci && npm test
+
 # e2e (from e2e/): npm ci && npx playwright install chromium --only-shell
 npx playwright test                    # all
 npx playwright test --project=golden --update-snapshots   # regenerate goldens
 ```
 
-Run ruff, pytest and the node tests before reporting work as done. Run the
+Run ruff, pytest and the node tests before reporting work as done (and the
+MCP tests when you change `mcp/` or the shared core). Run the
 e2e suite when you change the UI, the renderer or the print path. Stop any
 servers you start.
 
