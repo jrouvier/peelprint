@@ -50,12 +50,13 @@ async function waitFor(url, ms = 20000) {
       const res = await fetch(url);
       if (res.ok) return;
     } catch { /* not up yet */ }
-    if (Date.now() > end) throw new Error(`${url} did not come up`);
+    if (Date.now() > end) throw new Error(`${url} did not come up after ${ms} ms; server output:\n${serverLog.slice(-4000)}`);
     await new Promise((r) => setTimeout(r, 150));
   }
 }
 
 const procs = [];
+let serverLog = '';
 let work;
 let jobsDir;
 let baseUrl;
@@ -82,7 +83,9 @@ before(async () => {
   ].join('\n'));
   const run = (args) => {
     const p = spawn(python, args, { cwd: repo, stdio: ['ignore', 'ignore', 'pipe'] });
-    p.stderr.resume();
+    p.stderr.setEncoding('utf8');
+    p.stderr.on('data', (chunk) => { serverLog += chunk; });
+    p.on('exit', (code) => { serverLog += `[${args.slice(0, 2).join(' ')} exited with ${code}]\n`; });
     procs.push(p);
   };
   run(['-m', 'tests.fakeipp', '--host', '127.0.0.1', '--port', String(ippPort), '--save-dir', jobsDir, '--job-seconds', '0']);
