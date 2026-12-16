@@ -214,3 +214,14 @@ def test_invalid_printer_settings(patch: dict):
 def test_invalid_options(options: dict):
     with pytest.raises(ValueError):
         validate_options(options)
+
+
+def test_allowed_hosts_do_not_change_the_listen_host(tmp_path):
+    # Regression: the allowed_hosts check reused the name of the listen host, so
+    # the server tried to bind to the last allowed host name.
+    path = write(
+        tmp_path, 'listen = "0.0.0.0:80"\nallowed_hosts = ["a.example.lan", "b.example.lan"]\n'
+    )
+    config = load_config(path)
+    assert (config.listen_host, config.listen_port) == ("0.0.0.0", 80)
+    assert load_config(path, listen="127.0.0.1:8099").listen_host == "127.0.0.1"

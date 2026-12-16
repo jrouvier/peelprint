@@ -351,10 +351,10 @@ def load_config(
     hosts = raw.get("allowed_hosts", [])
     if not isinstance(hosts, list) or not all(isinstance(h, str) and h.strip() for h in hosts):
         raise ConfigError("allowed_hosts must be a list of host names")
-    for host in hosts:
-        if "/" in host or host.strip() != host:
+    for entry in hosts:
+        if "/" in entry or entry.strip() != entry:
             raise ConfigError(
-                f"allowed_hosts entry {host!r} must be a bare host name such as "
+                f"allowed_hosts entry {entry!r} must be a bare host name such as "
                 "'labels.example.lan' (no scheme, no path)"
             )
 
