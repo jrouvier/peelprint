@@ -1,0 +1,490 @@
+# PeelPrint — Design
+
+PeelPrint is a small, self-hosted, web-based label designer for thermal label
+printers (DYMO LabelWriter, Zebra, Brother QL, Rollo, and similar) that are
+driven by CUPS or speak IPP directly. Run it on a home server next to the
+printer, open it in any browser, design a label, and print it. Nothing needs to
+be installed on the client, and no vendor app, account or cloud service is
+involved.
+
+Status: design approved, implementation not started.
+
+---
+
+## 1. Why this exists
+
+- Vendor label software (DYMO Connect, Brother P-touch Editor) is heavy, works
+  on only some desktop OSes, and often needs a USB-attached printer, a vendor
+  account, or a "supported" printer before it will work.
+- Many people already have a CUPS server (a Raspberry Pi, a NAS, a Proxmox
+  container) with the label printer shared on the network. Nothing small and
+  browser-based exists to *design* labels for that setup.
+- gLabels is a capable desktop app, but it is a desktop app: it has to be
+  installed on every client and has no API for printing from automations.
+
+## 2. Goals
+
+1. **Zero client install.** Everything runs in a modern browser (Safari, Chrome,
+   Firefox, desktop and tablet).
+2. **What you see is what prints.** The preview is the exact 1-bit bitmap sent
+   to the printer, at the printer's resolution.
+3. **Tiny server footprint.** A Python 3.11+ process with **no runtime
+   dependencies beyond the standard library** and under 50 MB RSS. It fits in a
+   256–512 MB LXC or on a Pi Zero 2.
+4. **Printer-agnostic.** It talks to any IPP endpoint: a CUPS queue, local or
+   remote, or an IPP Everywhere printer. It reads the media sizes and resolution
+   from the printer itself.
+5. **Reusable templates** with variables (`{{name}}`), CSV/batch printing and
+   serial counters.
+6. **Polished enough for strangers.** Good defaults, a clean UI, docs,
+   packaging (pipx, Docker, systemd), tests and CI.
+
+### Non-goals (for v1)
+
+- Sheet labels on A4/Letter (Avery-style sheets). gLabels does that well.
+- User accounts and multi-tenant permissions. Access control is a reverse
+  proxy's job, though optional basic auth is provided.
+- Talking to printers over raw USB, or vendor protocols directly (Brother QL
+  raster, ZPL generation). CUPS or IPP is the abstraction. ZPL output may come
+  later (§12).
+- A native mobile app.
+
+## 3. Architecture
+
+```
+┌──────────────── Browser ─────────────────┐        ┌──────── PeelPrint server (Python, stdlib) ───────┐
+│ Editor UI (vanilla JS, ES modules)       │  JSON  │ HTTP API + static files                          │
+│ Renderer: template JSON + vars → canvas  │ ─────▶ │ Template store (JSON files on disk)              │
+│ → 1-bit bitmap at printer dpi            │        │ Printer registry (config + IPP discovery)        │
+│ Preview = the exact bitmap that prints   │        │ PDF wrapper: bitmap → 1-page PDF at media size   │
+└──────────────────────────────────────────┘        │ IPP client: Get-Printer-Attributes, Print-Job,   │
+                                                    │             Get-Jobs                             │
+                                                    └───────────────────────┬──────────────────────────┘
+                                                                            │ IPP (http://host:631/printers/X)
+                                                                  ┌─────────▼─────────┐
+                                                                  │ CUPS queue / IPP  │──USB──▶ printer
+                                                                  │ Everywhere printer│
+                                                                  └───────────────────┘
+```
+
+### Key decisions
+
+**D1. Rendering happens in the browser, and the server sends a raster.**
+The browser renders the label onto a `<canvas>` at the printer's native
+resolution (for example 300 dpi). It then converts the result to 1-bit
+(threshold for text and vector shapes, a dither for photos) and uploads it.
+The server wraps that bitmap in a one-page PDF of the exact media size and
+submits it.
+- Why: the preview is pixel-identical to the output. The server needs no fonts,
+  no image libraries and no rendering stack. Barcodes are rendered at exact
+  module widths in device pixels, so they scan reliably.
+- Cost: headless printing (from an API call with no browser) needs a renderer on
+  the server. That is planned as a later phase (§12, "Server-side rendering"),
+  so the renderer **must be a pure module** with no DOM access beyond a canvas
+  context: `render(template, vars, {dpi, widthPx, heightPx}) → ImageData`.
+  Keep it that way.
+
+**D2. Fonts ship with PeelPrint.** Templates may use only bundled web fonts, so
+a template renders identically from every client machine. Ship a small curated
+set of OFL-licensed fonts as WOFF2 in `static/fonts/`, each with its licence:
+- Inter (UI and general text)
+- Atkinson Hyperlegible (high legibility at small sizes)
+- Roboto Condensed (long text on narrow labels)
+- JetBrains Mono (part numbers, IPs, MACs)
+- one bold display face, such as Archivo Black or Bebas Neue
+
+An "advanced: allow system fonts" toggle can come later. Wait for
+`document.fonts.ready` before every render.
+
+**D3. The server speaks IPP itself and has no CUPS dependency.** Implement a
+small IPP/2.0 encoder and decoder in stdlib Python (about 300 lines). Only these
+operations are needed: Get-Printer-Attributes, Print-Job, Get-Jobs and
+Cancel-Job. This lets PeelPrint run in a Docker container or on a different host
+from CUPS, and point at `ipp://cups-host:631/printers/QUEUE`. Do **not** shell
+out to `lp`. The prototype did, and it tied the app to a local CUPS install.
+
+**D4. Media comes from the printer.** On startup, and when refreshed, call
+Get-Printer-Attributes. From the result, read:
+- `media-supported` and `media-col-database` (sizes and margins)
+- `media-default`
+- `printer-resolution-supported` and `printer-resolution-default`
+- `document-format-supported`
+- `printer-state` and `printer-state-reasons`
+
+The sizes are matched against a bundled **label stock catalog**
+(`peelprint/data/stock.json`) to show human names. For example, a
+28.6 × 88.9 mm item becomes "DYMO 30252 Address 1-1/8″ × 3-1/2″". Match on
+dimensions within ±0.5 mm. Unmatched sizes show their dimensions.
+- CUPS publishes PPD sizes as PWG self-describing names
+  (`custom_27.86x88.9mm_27.86x88.9mm`, `oe_…`, `na_…`), so the vendor product
+  number is lost. That is why the catalog exists. Seed it with:
+  - DYMO LW stock: 30252, 30253, 30256, 30320, 30321, 30323, 30324, 30327,
+    30330, 30332, 30334, 30336, 30346, 30347, 30364, 30374, 30383, 99010,
+    99012, 99014, 1744907 (4XL shipping), S0722550
+  - Brother DK: DK-1201, 1202, 1203, 1204, 1208, 1209, 1221, 2205, 2210, 2251
+    (continuous)
+  - Common 203 dpi 4×6, 2×1, 2.25×1.25 and 1×1 direct-thermal sizes
+    (Zebra, Rollo)
+
+  The catalog is plain JSON so people can add stock by pull request.
+- Media that is both continuous and variable-length (Brother continuous rolls)
+  is a later-phase item. Design the size model so a label can have a "length:
+  auto/fixed" property, but don't build it in v1.
+
+**D5. Printing submits a PDF, plus a per-printer fallback.** Send
+`application/pdf` when the printer lists it in `document-format-supported`,
+which every CUPS queue does. If it doesn't, send `image/pwg-raster` (PWG 5102.4).
+Since we already have a 1-bit or 8-bit bitmap, writing PWG raster is simple
+(about 100 lines). In v1, implement PDF and stub raster with a clear error;
+raster is a later item (M6).
+- Job attributes: `media` (the keyword the printer advertised),
+  `print-scaling=none`, `copies`, `job-name`, and `printer-resolution` when the
+  printer supports more than one.
+- **Extra vendor options.** CUPS passes unknown job-template attributes through
+  to the filters as PPD options, the same as `lp -o Name=Value`. Per printer,
+  config may list extra options, sent as name/keyword job attributes. Example
+  for DYMO: `DymoPrintDensity=Normal`, `DymoPrintQuality=Text`,
+  `DymoHalftoning=NLL`. The bitmap is already 1-bit, so the driver must not
+  halftone it again. **Verify on real hardware** that this pass-through works
+  over IPP as it does with `lp -o`. If it doesn't, document the alternative:
+  set the defaults on the queue with `lpadmin -p Q -o DymoPrintDensity=…`.
+
+**D6. Orientation is calibrated per printer, not guessed.** Label printers feed
+the short edge first, so a 3.5″ × 1.1″ address label is a 1.1″-wide,
+3.5″-long page as far as CUPS is concerned. The user designs in the natural
+orientation (landscape). Before upload, the renderer rotates the bitmap into
+page orientation by a per-printer `feed_rotation` (0, 90, 180 or 270).
+Provide a **calibration print**: one label with a large arrow, the text "THIS
+EDGE OUT FIRST", and "TOP" marked. Then show a 4-way picker ("which way does
+the arrow point?") that sets `feed_rotation`. Default to 90 and let the
+calibration fix it.
+
+**D7. Storage is plain files.** It lives in `$PEELPRINT_DATA` (default
+`/var/lib/peelprint` or `~/.local/share/peelprint`):
+- `templates/<slug>.json`, one file per template, human-readable and
+  git-friendly
+- `assets/<sha256>.<ext>`: uploaded images, content-addressed, referenced from
+  templates by hash
+- `config.toml` (read with stdlib `tomllib`), with settings editable in the UI
+  written back to `settings.json`, so the program never has to write TOML
+- `history.jsonl`: the last N print jobs (template, variables, printer, time and
+  job id), so "reprint last" works
+
+No database.
+
+**D8. The frontend is vanilla JS with no build step.** Use ES modules, served
+as-is. Vendor these third-party libraries into `static/vendor/`, with pinned
+versions and licence files:
+- **bwip-js** (MIT): every barcode symbology, including QR, Code128, DataMatrix,
+  EAN/UPC, Code39 and PDF417. Use this one library rather than several.
+
+Nothing else should be needed. Hand-write the editor: selection, drag,
+resize handles, snapping and undo stack. It's a few hundred lines and avoids
+Fabric.js or Konva weight. Contributors can clone and run with no Node.js.
+Node is used only for optional dev tooling (eslint, Playwright tests).
+
+## 4. Template format (v1)
+
+All lengths are in **millimetres** (floats). The origin is the label's top-left,
+in design orientation. The format is versioned so later changes can migrate it.
+
+```json
+{
+  "peelprint": 1,
+  "name": "Pantry jar",
+  "media": { "width_mm": 88.9, "height_mm": 28.6, "stock": "dymo-30252" },
+  "orientation": "landscape",
+  "shape": "rect",               // rect | rounded | ellipse (affects guides/clipping only)
+  "variables": [
+    { "key": "item", "label": "Item", "default": "" },
+    { "key": "date", "label": "Date", "default": "{{today}}" }
+  ],
+  "objects": [
+    { "id": "o1", "type": "text", "x": 3, "y": 2, "w": 82, "h": 14, "rotate": 0,
+      "text": "{{item}}", "font": "Inter", "size_pt": 22, "weight": 700, "italic": false,
+      "align": "center", "valign": "middle", "fit": "shrink", "line_height": 1.1,
+      "invert": false },
+    { "id": "o2", "type": "barcode", "x": 3, "y": 17, "w": 30, "h": 9,
+      "symbology": "code128", "data": "{{sku}}", "show_text": false },
+    { "id": "o3", "type": "qr", "x": 70, "y": 10, "w": 16, "h": 16, "data": "https://…", "ecc": "M" },
+    { "id": "o4", "type": "image", "x": 0, "y": 0, "w": 20, "h": 20, "asset": "sha256…",
+      "dither": "atkinson", "threshold": 128, "invert": false, "fit": "contain" },
+    { "id": "o5", "type": "rect", "x": 1, "y": 1, "w": 86, "h": 26, "stroke_mm": 0.4,
+      "fill": false, "radius_mm": 2 },
+    { "id": "o6", "type": "line", "x": 3, "y": 16, "x2": 85, "y2": 16, "stroke_mm": 0.3 },
+    { "id": "o7", "type": "ellipse", "x": 0, "y": 0, "w": 10, "h": 10, "stroke_mm": 0.3, "fill": true }
+  ]
+}
+```
+
+- `rotate` takes only 0, 90, 180 or 270 in v1. That's enough for labels and
+  keeps hit-testing simple.
+- `fit` for text is `none`, `shrink` (reduce the size until it fits the box) or
+  `grow` (fill the box). It is applied after variables are substituted, so
+  auto-fit works per label in batch printing.
+- **Variables:**
+  - user-defined `{{key}}`
+  - built-ins:
+    - `{{today}}` (ISO date) and `{{today:%b %d, %Y}}` (strftime-style format)
+    - `{{time}}`
+    - `{{n}}` (the serial counter during a batch)
+    - `{{n:04}}` (zero-padded serial)
+  - Escape a literal brace as `{{{{`.
+- Unknown keys or newer `peelprint` versions must load read-only, with a
+  warning. Never silently drop data.
+
+## 5. HTTP API
+
+All endpoints are JSON. Mutating requests must use `Content-Type:
+application/json` and pass the Origin/Host check (CSRF defence, §8).
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/api/printers` | Configured printers with cached capabilities: media list (catalog-matched), dpi, state, `feed_rotation`, extra options |
+| POST | `/api/printers/{id}/refresh` | Re-query IPP attributes |
+| GET | `/api/printers/{id}/jobs` | Recent and active jobs (IPP Get-Jobs) |
+| DELETE | `/api/printers/{id}/jobs/{job}` | Cancel a job |
+| POST | `/api/printers/{id}/print` | Body: `{media, width_px, height_px, bitmap_b64, encoding: "1bit"\|"gray8", copies, job_name, template?, vars?}`. The bitmap is already in page orientation and at the printer's dpi. |
+| POST | `/api/printers/{id}/calibrate` | Print the orientation calibration label. The server renders this one itself, a simple arrow, so it works before the client knows the rotation. |
+| GET/PUT | `/api/printers/{id}/settings` | `feed_rotation`, default media, extra options |
+| GET | `/api/templates` | List of `{slug, name, media, updated}` |
+| GET/PUT/DELETE | `/api/templates/{slug}` | Template CRUD. PUT validates against the schema. |
+| POST | `/api/assets` | Image upload (≤ 5 MB, PNG/JPEG/GIF/WebP/SVG), returns `{hash}`. SVG is rasterised client-side and never served back as `image/svg+xml`, to rule out XSS. |
+| GET | `/api/assets/{hash}` | Serve the asset |
+| GET | `/api/stock` | The label stock catalog |
+| GET | `/api/history` | Last N prints |
+| GET | `/healthz` | Liveness, for Docker and systemd |
+
+- 1-bit encoding packs MSB-first, rows padded to bytes. This is 8× smaller than
+  gray8, which matters for 4×6 labels at 300 dpi.
+- Cap request bodies at 16 MB.
+
+## 6. UI
+
+A single-page app with three areas, keyboard-first and touch-usable:
+
+1. **Top bar:**
+   - printer picker, with a state dot (idle, printing, stopped, offline)
+   - media picker, catalog names first, with a search box
+   - template name and save
+   - **Print** button with copies
+2. **Left rail:** insert Text / Barcode / QR / Image / Box / Line / Ellipse, and
+   a template browser (open, duplicate, delete, import and export JSON).
+3. **Canvas:** the label at its true aspect ratio, with:
+   - zoom to fit by default, pinch and ctrl-wheel zoom
+   - mm rulers
+   - the printer's non-printable margins shown hatched, from `media-col-database`
+     margins or the PPD imageable area
+   - snap to label edges, centre lines and other objects (alignment guides)
+   - an **"Exact preview"** toggle that shows the 1-bit render
+4. **Right panel:** properties of the selected object, and when nothing is
+   selected, the template's variables.
+
+Print flow:
+- If the template has variables, **Print** opens a small form with one field per
+  variable, defaults filled in, and the last-used values remembered.
+- A **Batch** tab in that form takes pasted CSV or TSV, or an uploaded `.csv`.
+  The header row maps to variables, and the form shows a row count and a
+  preview of the first three labels. Copies apply per row.
+- Show success or failure toasts with the job id, and poll the job until it
+  completes.
+
+Editing:
+- Undo/redo, 100 levels.
+- Shortcuts: arrows to nudge (shift for ×10), `Delete`, duplicate (`⌘/Ctrl-D`),
+  copy and paste between templates, `T`/`B`/`Q`/`I`/`R`/`L` insert tools,
+  `⌘/Ctrl-P` print, `⌘/Ctrl-S` save.
+- Double-click text to edit it in place.
+
+Looks:
+- Light and dark themes (`prefers-color-scheme`).
+- Usable at 1024 px wide; tablet portrait works for printing from existing
+  templates.
+
+First run:
+- If no printers are configured, show a setup card. It explains `config.toml`,
+  or accepts an IPP URI in the UI and writes it to `settings.json`.
+- Then offer the calibration print.
+
+## 7. Configuration
+
+```toml
+# /etc/peelprint/config.toml   (or $PEELPRINT_CONFIG)
+listen = "0.0.0.0:8080"
+data_dir = "/var/lib/peelprint"
+# Optional basic auth (bcrypt is not in stdlib; use PBKDF2 from hashlib, store "pbkdf2_sha256$iter$salt$hash")
+# auth = { user = "admin", password_hash = "pbkdf2_sha256$..." }
+trusted_origins = []          # extra Origins allowed for CSRF check (reverse proxies)
+
+[[printer]]
+id = "dymo"
+name = "DYMO LabelWriter 450 Turbo"
+uri = "ipp://localhost:631/printers/DYMO_LW450T"
+feed_rotation = 90
+default_media = "dymo-30252"
+options = { DymoPrintDensity = "Normal", DymoPrintQuality = "Text", DymoHalftoning = "NLL" }
+```
+
+- `peelprint hash-password` prints a password hash for the `auth` setting.
+- `peelprint discover` lists IPP printers found on a CUPS host
+  (`CUPS-Get-Printers` against `localhost:631`). DNS-SD browsing would need a
+  dependency, so it isn't included.
+
+## 8. Security
+
+- **LAN-only by default.** The README says plainly: put PeelPrint behind a
+  reverse proxy with auth before exposing it beyond a trusted LAN.
+- **CSRF.** Reject mutating requests whose `Origin` (or, if that is absent,
+  `Referer`) host doesn't match `Host` or `trusted_origins`. Require a JSON
+  content type, which blocks simple form posts.
+- **Paths.** Template slugs must match `^[a-z0-9][a-z0-9-]{0,63}$`. Assets are
+  addressed by hash only. No user input ever reaches a filesystem path
+  unvalidated.
+- **No subprocess calls** anywhere on the request path (D3).
+- **Content-Security-Policy:**
+  `default-src 'self'; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'`.
+  No CDN loads at runtime; everything is vendored.
+- **Uploads.** Check magic bytes. Store SVG but never serve it inline; serve
+  everything with `X-Content-Type-Options: nosniff`.
+- **Limits.** Rate-limit print requests per client (for example 10 per second),
+  so a stuck script can't drain a roll of labels.
+
+## 9. Repository layout
+
+```
+peelprint/
+├── DESIGN.md
+├── README.md                 # pitch, screenshot/GIF, quick start (pipx, Docker, LXC)
+├── LICENSE
+├── pyproject.toml            # hatchling; console script `peelprint`; no runtime deps
+├── peelprint/
+│   ├── __init__.py
+│   ├── __main__.py           # CLI: serve | discover | hash-password | version
+│   ├── server.py             # ThreadingHTTPServer, routing, CSRF, auth, static
+│   ├── api.py                # handlers
+│   ├── ipp.py                # IPP encode/decode + client ops
+│   ├── pdf.py                # bitmap → 1-page PDF (1-bit /DeviceGray, Flate)
+│   ├── pwgraster.py          # (M6) bitmap → PWG raster
+│   ├── printers.py           # registry, capability cache, catalog matching
+│   ├── store.py              # templates, assets, history, settings (atomic writes: tmp + rename)
+│   ├── config.py
+│   ├── data/stock.json
+│   └── static/
+│       ├── index.html
+│       ├── app.css
+│       ├── js/ (main.js, editor.js, render.js, model.js, ui/*.js, api.js, csv.js, dither.js)
+│       ├── fonts/  (WOFF2 + OFL.txt each)
+│       └── vendor/bwip-js/
+├── tests/                    # pytest: ipp codec, pdf, store, api (with a fake IPP server), csrf
+├── e2e/                      # optional Playwright smoke tests against a fake IPP printer
+├── contrib/
+│   ├── peelprint.service     # systemd unit (DynamicUser=yes, StateDirectory=peelprint)
+│   ├── Dockerfile            # python:3.13-slim, non-root, VOLUME /data, EXPOSE 8080
+│   ├── docker-compose.yml    # peelprint + optional cups container example
+│   └── proxmox-lxc.md        # USB printer → unprivileged LXC with CUPS (see §11)
+└── .github/workflows/ci.yml  # ruff, pytest (3.11–3.13), eslint, playwright (optional job)
+```
+
+## 10. Testing
+
+- **Unit tests:**
+  - IPP: round-trip encode/decode, including collections (`media-col`)
+  - PDF: output parses (structure checked by regex/xref, no deps) and has the
+    right MediaBox
+  - catalog matching
+  - slug validation
+  - CSRF rules
+  - atomic store writes
+- **Fake IPP printer** (`tests/fakeipp.py`): a stdlib HTTP server that answers
+  Get-Printer-Attributes with fixtures captured from a real CUPS DYMO queue and
+  a real IPP Everywhere printer, and records Print-Job documents. API tests run
+  against it.
+- **Renderer golden tests.** Playwright renders fixture templates in Chromium
+  and compares the 1-bit output byte-for-byte against committed PBM files.
+  Barcodes are also decoded with zxing-wasm in the test, which proves they scan.
+- **Manual hardware checklist** in `CONTRIBUTING.md`:
+  - calibration
+  - a 30252 address label
+  - a Code128 label scanned with a phone
+  - a 20-row CSV batch
+  - cancelling a job
+
+## 11. Deployment recipes to document
+
+1. `pipx install peelprint && peelprint serve`, on the same host as CUPS.
+2. Docker. Point at a CUPS host over IPP; the container needs no USB or CUPS.
+3. **Proxmox LXC with a USB label printer.** This is the reference recipe and is
+   already proven:
+   - Debian 13 unprivileged LXC with `cups`, `printer-driver-dymo` and
+     `avahi-daemon`.
+   - Pass the kernel `usblp` node, not the libusb node, with
+     `dev0: /dev/usb/lp0,gid=7,mode=0660`. The `lp0` node has a stable major and
+     minor number (180:0), so passthrough survives unplugging and replugging.
+     `/dev/bus/usb/BBB/DDD` paths change every time, and libusb's kernel-driver
+     detach fails in an unprivileged container.
+   - Create the CUPS queue with URI `parallel:/dev/usb/lp0`. The Debian parallel
+     backend opens any path.
+   - Run `cupsctl --share-printers --remote-any`. CUPS then advertises the queue
+     over Bonjour/AirPrint, so macOS and iOS can also print to it natively.
+4. Raspberry Pi: the same as 1, with a note on `usblp`.
+
+## 12. Milestones
+
+Each milestone should end in a working, committed state. M1–M4 is the v0.1
+release.
+
+- **M1 — Skeleton and printing path.**
+  - pyproject, CLI, config, server, static hosting
+  - `ipp.py`, `pdf.py`, printers registry and `/api/printers`
+  - a minimal page that prints a hard-coded test bitmap
+  - the calibration print
+  - tests: IPP codec, PDF, fake printer
+  - Hardware check: a label comes out the right size and the right way up.
+- **M2 — Renderer and editor core.**
+  - template model
+  - render.js for text, rect, line and ellipse, with 1-bit conversion and
+    rotation into page orientation
+  - canvas editor: select, move, resize, snapping, undo
+  - properties panel
+  - bundled fonts
+  - template save and load
+- **M3 — Barcodes, QR, images.**
+  - bwip-js integration
+  - image upload, asset store, dithering (threshold, Floyd–Steinberg, Atkinson)
+  - Exact preview toggle
+- **M4 — Variables and batch.**
+  - variable substitution and built-ins
+  - print form, CSV batch, serial counter
+  - history and "reprint last"
+  - jobs panel with cancel
+  - Polish pass, README with screenshots, Dockerfile, systemd unit, LXC recipe,
+    CI. **Tag v0.1.0.**
+- **M5 — Hardening.**
+  - basic auth, rate limiting, CSP
+  - Playwright golden tests
+  - stock catalog expansion
+  - accessibility pass (keyboard-only operation, ARIA on panels)
+- **M6 — Later and optional.** Any of these, in any order:
+  - PWG raster output for driverless printers without PDF
+  - server-side rendering for headless printing: `POST
+    /api/templates/{slug}/print {vars}` for Home Assistant and scripts. Run
+    `render.js` in a minimal JS runtime, or port it to Python with optional
+    Pillow.
+  - continuous and variable-length media
+  - ZPL output for Zebra printers without CUPS
+  - an MQTT print trigger
+  - i18n
+
+## 13. Open questions
+
+- **Licence.** MIT is proposed: permissive, it suits a small utility, and it is
+  compatible with bwip-js (MIT) and the OFL fonts. Confirm before the first
+  public push. **Do not read gLabels or glabels-qt source** (GPL-3.0) while
+  implementing, so the code stays free to license permissively. Using gLabels as
+  a product reference (screenshots, feature lists) is fine.
+- Does CUPS honour PPD options sent as IPP job attributes (D5) for the DYMO
+  driver? Verify in M1.
+- `media` keyword versus `media-col`. Some CUPS and PPD combinations map custom
+  sizes more reliably via `media-col` (`media-size` in hundredths of a mm).
+  Implement the keyword first and fall back to `media-col` if a test print comes
+  out wrong.

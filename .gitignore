@@ -1,0 +1,10 @@
+.handoff/
+__pycache__/
+*.pyc
+.venv/
+dist/
+build/
+*.egg-info/
+node_modules/
+test-results/
+.DS_Store
