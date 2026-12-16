@@ -38,7 +38,7 @@ Run the checks:
 ```sh
 pytest                    # Python tests
 ruff check .              # Python lint
-node --test tests-js/     # JavaScript tests; no npm install needed
+node --test 'tests-js/*.test.mjs'     # JavaScript tests; no npm install needed
 ```
 
 CI runs these on Python 3.11, 3.12 and 3.13, and also lints
@@ -190,7 +190,7 @@ Run `pytest`; the catalog tests check the file.
 ## Pull requests
 
 - Keep changes focused, and add or update tests with them.
-- `pytest`, `ruff check .` and `node --test tests-js/` must pass.
+- `pytest`, `ruff check .` and `node --test 'tests-js/*.test.mjs'` must pass.
 - If you change behaviour that the README documents (config keys, endpoints,
   the template format), update the README in the same pull request.
 - If you touch printing, rendering or IPP code, say which parts of the hardware

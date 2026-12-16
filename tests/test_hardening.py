@@ -69,6 +69,14 @@ def test_adding_printers_is_first_run_only_and_leaks_no_banner(
     def answer() -> None:
         conn, _ = banner.accept()
         conn.sendall(b"SSH-2.0-OpenSSH_9.9 secret-banner\r\n")
+        # Like a real SSH server, stay open while the client writes its request.
+        # Closing at once raced the request: the client could see a reset
+        # ("connection failed") before reading the banner.
+        conn.settimeout(5)
+        try:
+            conn.recv(65536)
+        except OSError:
+            pass
         conn.close()
 
     threading.Thread(target=answer, daemon=True).start()

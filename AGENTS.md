@@ -70,7 +70,7 @@ changes.
 python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'
 .venv/bin/ruff check .
 .venv/bin/pytest
-node --test tests-js/                 # Node >= 22.7
+node --test 'tests-js/*.test.mjs'                 # Node >= 22.7
 
 # fake printer and server, for manual or browser testing
 .venv/bin/python -m tests.fakeipp --port 8631 --save-dir /tmp/pp-docs
