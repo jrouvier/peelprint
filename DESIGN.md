@@ -93,8 +93,21 @@ set of OFL-licensed fonts as WOFF2 in `static/fonts/`, each with its licence:
 - JetBrains Mono (part numbers, IPs, MACs)
 - one bold display face, such as Archivo Black or Bebas Neue
 
-An "advanced: allow system fonts" toggle can come later. Wait for
-`document.fonts.ready` before every render.
+Added 2026-12-16: Barlow Condensed, IBM Plex Sans, IBM Plex Mono, Liberation
+Sans (Arial-compatible widths), B612 and B612 Mono. SOURCES.txt records where
+each file came from.
+
+Fonts can also be added on the server, never taken from the client: the fonts
+folder (`fonts_dir`, default `fonts/` in the data directory) holds one folder
+per family, named as the family; the weight and style come from the end of
+each file name (`-Bold`, `-LightItalic`). `GET /api/fonts` lists them,
+re-reading the folder each time, and `GET /api/fonts/{id}.{ext}` serves only
+listed files (`peelprint/userfonts.py`). The web app adds them to `FONTS`
+(`model.addFonts`) at start-up; the MCP server registers them with its
+canvas and re-reads the list at most every 30 s. A bundled family wins over
+a server family of the same name. Users' guide: docs/fonts.md.
+
+Wait for `document.fonts.ready` before every render.
 
 **D3. The server speaks IPP itself and has no CUPS dependency.** Implement a
 small IPP/2.0 encoder and decoder in stdlib Python (about 300 lines). Only these
@@ -244,6 +257,13 @@ printed together later, by people in the web app and by MCP clients (D10).
 - "Print all" uses the same preflight as a batch: every item is rendered first;
   hard issues (including a label size the selected printer does not have)
   block the run and name the items, soft issues ask.
+- In the queue list a thumbnail opens a full-size preview of the item as it
+  prints on the selected printer. Edit opens the item's snapshot in the editor
+  (an unsaved document, with its values for the exact preview); the item stays
+  queued unchanged until "Update in queue" sends `PUT /api/queue/{id}`, which
+  stores the edited item in the same place under a new id (items never change
+  under an id, so clients may cache by it). If the item left the queue in the
+  meantime the server answers 404 and the page offers to queue it anew.
 
 **D10. An MCP server, in Node, beside the Python server.** `mcp/` lets an LLM
 design labels, preview the exact bitmap, save templates and queue labels.
@@ -266,6 +286,37 @@ design labels, preview the exact bitmap, save templates and queue labels.
   (Host allow-list, cross-origin refusal, optional bearer token).
 - By default it can only queue; `--allow-print` registers the print tools.
   There are no tools to delete templates or change printer settings.
+
+**D11. Icons are a vendored library, and a template carries the outline.**
+An `icon` object draws a pictogram from the bundled
+[Material Design Icons](https://pictogrammers.com/library/mdi/) set (Apache
+2.0; about 7,200 icons, each a single filled path on a 24 × 24 grid, which
+suits a 1-bit print head: no dithering, crisp at any size).
+- The library is one generated JSON file, `static/vendor/mdi/icons.json`
+  (names, path data, aliases, categories), built by
+  `tools/build_mdi_icons.py` from the `@mdi/svg` package. It is fetched only
+  when the icon picker opens. Icons the package marks as deprecated, which are
+  the brand logos, are left out: they are trademarks, and upstream is removing
+  them.
+- The object stores the **path data itself** (`path`) next to the name
+  (`icon`, for example `"mdi:alert"`). The path is what draws; the name is a
+  label for people. Upstream renames and removes icons between releases, so a
+  template that held only a name could change or break after an update or on
+  another server. With the path inside, a template stays complete on its own,
+  like every other object except images.
+- `icons.js` parses the path grammar itself (arcs become Béziers) and plays it
+  into the canvas context, rather than using `Path2D`. That keeps the renderer
+  pure and identical in the browser and on the MCP server's canvas, and lets
+  the client and the server refuse anything that is not path data. The server
+  checks only the character set and the length.
+- The icon keeps its square shape: it is drawn as large as fits its box,
+  centred, turned by `rotate`, and thresholded on coverage like text. `invert`
+  draws it white on a black box. An icon under 18 dots across gets a warning,
+  because its 2-unit strokes fall below 1.5 dots.
+- The MCP server has `search_icons`, and fills in `path` for an icon object
+  that gives only a name, so a model never copies path data.
+- Adding the type did not change the format version: an older PeelPrint opens
+  such a template read-only, as it does any object type it does not know.
 
 ## 4. Template format (v1)
 
@@ -296,7 +347,9 @@ in design orientation. The format is versioned so later changes can migrate it.
     { "id": "o5", "type": "rect", "x": 1, "y": 1, "w": 86, "h": 26, "stroke_mm": 0.4,
       "fill": false, "radius_mm": 2 },
     { "id": "o6", "type": "line", "x": 3, "y": 16, "x2": 85, "y2": 16, "stroke_mm": 0.3 },
-    { "id": "o7", "type": "ellipse", "x": 0, "y": 0, "w": 10, "h": 10, "stroke_mm": 0.3, "fill": true }
+    { "id": "o7", "type": "ellipse", "x": 0, "y": 0, "w": 10, "h": 10, "stroke_mm": 0.3, "fill": true },
+    { "id": "o8", "type": "icon", "x": 60, "y": 2, "w": 8, "h": 8, "rotate": 0, "icon": "mdi:alert",
+      "path": "M13 14H11V9H13M13 18H11V16H13M1 21H23L12 2L1 21Z", "invert": false }
   ]
 }
 ```
@@ -343,7 +396,10 @@ application/json` and pass the Origin/Host check (CSRF defence, §8).
 | GET | `/api/assets/{hash}` | Serve the asset |
 | GET | `/api/stock` | The label stock catalog |
 | GET | `/api/history` | Last N prints |
+| GET | `/api/fonts` | Fonts added on this server (D2): `{families: [{family, faces: [{weight, italic, file, format}]}], problems}` |
+| GET | `/api/fonts/{id}.{ext}` | One of those font files |
 | GET/POST/DELETE | `/api/queue` | The shared print queue (D9): list, add `{items: [...]}`, clear |
+| PUT | `/api/queue/{id}` | Replace one queued label `{item: {...}}`, keeping its place; it gets a new id |
 | DELETE | `/api/queue/{id}` | Remove one queued label |
 | GET | `/healthz` | Liveness, for Docker and systemd |
 
@@ -357,10 +413,17 @@ A single-page app with three areas, keyboard-first and touch-usable:
 
 1. **Top bar:**
    - printer picker, with a state dot (idle, printing, stopped, offline)
-   - media picker, catalog names first, with a search box
+   - media picker with a search box. A printer lists dozens of sizes and a
+     person has two or three, so the picker leads with the sizes starred on
+     this printer (the `favorite_media` printer setting, kept on the server so
+     every browser sees them), then the sizes last printed on it (from the
+     print history), then catalog names, then bare sizes
+   - **New**, which starts an empty label (the rail's template browser has
+     the same action)
    - template name and save
    - **Print** button with copies
-2. **Left rail:** insert Text / Barcode / QR / Image / Box / Line / Ellipse, and
+2. **Left rail:** insert Text / Barcode / QR / Image / Icon (D11) / Box / Line /
+   Ellipse, and
    a template browser (open, duplicate, delete, import and export JSON).
 3. **Canvas:** the label at its true aspect ratio, with:
    - zoom to fit by default, pinch and ctrl-wheel zoom
@@ -384,7 +447,7 @@ Print flow:
 Editing:
 - Undo/redo, 100 levels.
 - Shortcuts: arrows to nudge (shift for ×10), `Delete`, duplicate (`⌘/Ctrl-D`),
-  copy and paste between templates, `T`/`B`/`Q`/`I`/`R`/`L` insert tools,
+  copy and paste between templates, `T`/`B`/`Q`/`I`/`C`/`R`/`L`/`E` insert tools,
   `⌘/Ctrl-P` print, `⌘/Ctrl-S` save.
 - Double-click text to edit it in place.
 
@@ -447,7 +510,8 @@ options = { DymoPrintDensity = "Normal", DymoPrintQuality = "Text", DymoHalftoni
 ```
 peelprint/
 ├── DESIGN.md
-├── README.md                 # pitch, screenshot/GIF, quick start (pipx, Docker, LXC)
+├── README.md                 # pitch, screenshots, quick start, links to docs/
+├── docs/                     # user documentation, one page per topic
 ├── LICENSE
 ├── pyproject.toml            # hatchling; console script `peelprint`; no runtime deps
 ├── peelprint/

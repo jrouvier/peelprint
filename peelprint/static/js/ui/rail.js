@@ -3,12 +3,14 @@
 
 import { h, clear, icon, iconButton, openMenu, fmtSize, timeAgo } from './dom.js';
 import { SYMBOLOGIES } from '../model.js';
+import { iconLabel } from './icons.js';
 
 export const TOOLS = [
   { type: 'text', label: 'Text', key: 'T' },
   { type: 'barcode', label: 'Barcode', key: 'B' },
   { type: 'qr', label: 'QR code', key: 'Q' },
   { type: 'image', label: 'Image', key: 'I' },
+  { type: 'icon', label: 'Icon', key: 'C' },
   { type: 'rect', label: 'Box', key: 'R' },
   { type: 'line', label: 'Line', key: 'L' },
   { type: 'ellipse', label: 'Ellipse', key: 'E' },
@@ -25,6 +27,7 @@ export function describeObject(o) {
     case 'text': return clip(o.text) || 'Empty text';
     case 'barcode': return `${SYMBOLOGIES[o.symbology]?.label ?? 'Barcode'} ${clip(o.data)}`;
     case 'qr': return `QR ${clip(o.data)}`;
+    case 'icon': return o.icon ? `Icon ${clip(iconLabel(o.icon))}` : 'Icon';
     default: return tool ? tool.label : o.type;
   }
 }
@@ -82,7 +85,7 @@ export function mountRail(app) {
           } else ed.select([o.id]);
         },
         ondblclick: () => { if (o.type === 'text') ed.startTextEdit(o.id); },
-      }, icon(o.type in { text: 1, barcode: 1, qr: 1, image: 1, rect: 1, line: 1, ellipse: 1 } ? o.type : 'help'),
+      }, icon(TOOLS.some((t) => t.type === o.type) ? o.type : 'help'),
       h('span.layer-name', describeObject(o)),
       flagged.has(o.id) ? h('span.layer-warn', { title: 'Has a warning' }, icon('warn', 13), h('span.sr-only', 'has a warning')) : null)));
     }

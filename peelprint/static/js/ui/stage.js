@@ -30,6 +30,13 @@ export function mountStage(app) {
           reasons.length ? h('details', h('summary', `${reasons.length} detail${reasons.length === 1 ? '' : 's'}`),
             h('ul', reasons.slice(0, 30).map((r) => h('li', r.message)))) : null)));
     }
+    if (app.queueEdit) {
+      banners.append(h('div.banner.banner-queue', { role: 'status' }, icon('queue'),
+        h('div.banner-text', h('strong', 'Editing a queued label. '), 'Change the design or its values, then put it back in the queue. Until then the queue keeps it as it was.'),
+        h('div.banner-actions',
+          h('button.btn.small', { type: 'button', onclick: () => app.stopQueueEdit() }, 'Stop editing'),
+          h('button.btn.small.primary', { type: 'button', onclick: () => app.queueCurrent() }, 'Update in queue…'))));
+    }
     const geo = app.geo;
     if (geo?.problem && app.printer) {
       banners.append(h('div.banner.banner-warn', { role: 'status' }, icon('warn'), h('div.banner-text', geo.problem)));

@@ -10,7 +10,7 @@
 import { test, before, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { existsSync, mkdtempSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdtempSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -69,6 +69,9 @@ before(async () => {
   jobsDir = join(work, 'jobs');
   mkdirSync(jobsDir);
   mkdirSync(join(work, 'data'));
+  // A font installed on the server (docs/fonts.md): a bundled face under another family name.
+  mkdirSync(join(work, 'data', 'fonts', 'Test Face'), { recursive: true });
+  copyFileSync(join(repo, 'peelprint/static/fonts/b612/B612-Bold.woff2'), join(work, 'data', 'fonts', 'Test Face', 'TestFace-Bold.woff2'));
   writeFileSync(join(work, 'config.toml'), [
     `listen = "127.0.0.1:${appPort}"`,
     `data_dir = "${join(work, 'data')}"`,
@@ -148,7 +151,7 @@ describe('stdio, queue only (the default)', () => {
     const names = (await client.listTools()).tools.map((t) => t.name).sort();
     assert.deepEqual(names, [
       'get_format_guide', 'get_template', 'list_printers', 'list_queue', 'list_templates',
-      'preview_label', 'queue_labels', 'remove_from_queue', 'save_template',
+      'preview_label', 'queue_labels', 'remove_from_queue', 'save_template', 'search_icons',
     ]);
     assert.match(client.getInstructions() ?? '', /get_format_guide/);
   });
@@ -180,6 +183,76 @@ describe('stdio, queue only (the default)', () => {
     assert.ok(data.warnings.some((w) => w.code === 'empty-variable' && w.key === 'item'));
     const img = await loadImage(Buffer.from(images[0].data, 'base64'));
     assert.deepEqual([img.width, img.height], [1050, 329]);
+  });
+
+  test('fonts installed on the server are listed and drawn', async () => {
+    const guide = (await call(client, 'get_format_guide')).data;
+    assert.match(guide, /\*\*Test Face\*\* \(Added on this server\): 700/);
+    const withFont = (font) => {
+      const t = fromScratch();
+      t.objects = [{ id: 't', type: 'text', x: 3, y: 3, w: 80, h: 20, text: 'Hamburgefonts', font, size_pt: 24, weight: 700 }];
+      return t;
+    };
+    const installed = await call(client, 'preview_label', { template: withFont('Test Face'), vars: { item: 'x' } });
+    assert.doesNotMatch(JSON.stringify(installed.data), /font-substituted|font-failed|cannot be loaded/);
+    const missing = await call(client, 'preview_label', { template: withFont('No Such Font'), vars: { item: 'x' } });
+    assert.match(JSON.stringify(missing.data), /No Such Font/);
+    const inter = await call(client, 'preview_label', { template: withFont('Inter'), vars: { item: 'x' } });
+    const png = (r) => r.res.content.find((c) => c.type === 'image').data;
+    assert.notEqual(png(installed), png(inter), 'drawn with the installed face, not the default');
+  });
+
+  test('icons are found by name, drawn from the library and saved with their outline', async () => {
+    const found = (await call(client, 'search_icons', { query: 'alert', limit: 5 })).data;
+    assert.match(found.library, /^Material Design Icons \d/);
+    assert.equal(found.icons[0], 'mdi:alert');
+    assert.equal(found.icons.length, 5);
+    assert.ok(found.total > 50);
+    const none = (await call(client, 'search_icons', { query: 'zzzznothing' })).data;
+    assert.deepEqual(none.icons, []);
+    assert.ok(none.categories.includes('Food / Drink'));
+    const food = (await call(client, 'search_icons', { category: 'food / drink', limit: 200 })).data;
+    assert.ok(food.total > 100 && food.icons.includes('mdi:silverware-fork-knife'));
+    assert.equal((await call(client, 'search_icons', { category: 'Nope' })).isError, true);
+
+    const withIcon = (extra) => ({
+      ...fromScratch(), name: 'Hazard tag',
+      objects: [...fromScratch().objects, { id: 'o3', type: 'icon', x: 60, y: 14, w: 12, h: 12, ...extra }],
+    });
+    // The model names the icon; the outline is filled in here.
+    const { res, data } = await call(client, 'preview_label', { template: withIcon({ icon: 'mdi:alert' }), vars: { item: 'Acid' } });
+    assert.equal(res.isError ?? false, false, JSON.stringify(data));
+    assert.deepEqual(data.hard_issues, []);
+    const box = data.objects.find((o) => o.id === 'o3').box_px;
+    const img = await loadImage(Buffer.from(res.content.find((c) => c.type === 'image').data, 'base64'));
+    const ctx = createCanvas(img.width, img.height).getContext('2d');
+    ctx.drawImage(img, 0, 0);
+    const px = ctx.getImageData(box.x, box.y, box.w, box.h).data;
+    const dark = (x, y) => px[(y * box.w + x) * 4] === 0;
+    let ink = 0;
+    for (let y = 0; y < box.h; y++) for (let x = 0; x < box.w; x++) ink += dark(x, y) ? 1 : 0;
+    assert.ok(ink > box.w * box.h * 0.25 && ink < box.w * box.h * 0.6, `a triangle fills about half its box (${ink} of ${box.w * box.h})`);
+    assert.ok(!dark(2, 2) && !dark(box.w - 3, 2), 'the top corners are empty');
+    assert.ok(dark(Math.round(box.w / 2), Math.round(box.h * 0.3)), 'the body of the triangle is black');
+    assert.ok(!dark(Math.round(box.w / 2), Math.round(box.h * 0.5)), 'the exclamation mark is knocked out');
+
+    const wrong = await call(client, 'preview_label', { template: withIcon({ icon: 'mdi:allert' }) });
+    assert.equal(wrong.isError, true);
+    assert.match(wrong.data.error, /No icon named "mdi:allert"/);
+    const bad = await call(client, 'preview_label', { template: withIcon({ icon: 'mdi:alert', path: 'M0 0 nope' }) });
+    assert.equal(bad.isError, true);
+    assert.ok(bad.data.errors.some((e) => e.code === 'path'));
+    const tiny = (await call(client, 'preview_label', { template: withIcon({ icon: 'mdi:alert', w: 1, h: 1 }) })).data;
+    assert.ok(tiny.warnings.some((w) => w.code === 'icon-too-small' && w.object === 'o3'));
+
+    const saved = await call(client, 'save_template', { template: withIcon({ icon: 'alert' }) });
+    assert.equal(saved.isError, false, JSON.stringify(saved.data));
+    const stored = await (await fetch(`${baseUrl}/api/templates/${saved.data.slug}`)).json();
+    const icon = stored.objects.find((o) => o.type === 'icon');
+    assert.equal(icon.icon, 'mdi:alert');
+    assert.match(icon.path, /^M13 14H11V9H13/);
+    const guide = (await call(client, 'get_format_guide')).data;
+    assert.ok(guide.includes('### `icon`') && guide.includes('search_icons'));
   });
 
   test('a from-scratch template is saved and queued', async () => {

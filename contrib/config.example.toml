@@ -18,6 +18,10 @@ listen = "0.0.0.0:8080"
 # ~/.local/share/peelprint. $PEELPRINT_DATA overrides this key.
 # data_dir = "/var/lib/peelprint"
 
+# Fonts added on this server: one folder per family, named as it should
+# appear in the editor (docs/fonts.md). Default: fonts/ in the data directory.
+# fonts_dir = "/var/lib/peelprint/fonts"
+
 # Optional HTTP basic auth for one user. Generate the hash with
 # `peelprint hash-password`. Only use this behind TLS.
 # auth = { user = "admin", password_hash = "pbkdf2_sha256$..." }
@@ -53,6 +57,10 @@ uri = "ipp://cups-host:631/printers/DYMO_LW450T"
 
 # "keyword" or "media-col": how the label size is sent to the printer.
 # media_mode = "keyword"
+
+# The label sizes you have for this printer (stock ids or media keywords). They
+# lead the label size list in the editor; the star in that list changes them.
+# favorite_media = ["dymo-30252", "dymo-30336"]
 
 # For ipps:// or https:// printers with a self-signed certificate.
 # tls_verify = true

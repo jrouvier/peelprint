@@ -5,7 +5,7 @@
 import { api, ApiError, withRetry } from './api.js';
 import { Editor, imageCache, prepareResources } from './editor.js';
 import {
-  newTemplate, loadTemplate, serializeTemplate, validateTemplate, clone, orientationOf, OBJECT_TYPES,
+  newTemplate, loadTemplate, serializeTemplate, validateTemplate, clone, orientationOf, OBJECT_TYPES, addFonts,
 } from './model.js';
 import { renderDetailed } from './render.js';
 import { checkVariables } from './vars.js';
@@ -19,6 +19,7 @@ import { mountPanel } from './ui/panel.js';
 import { mountStage } from './ui/stage.js';
 import { openPrintDialog } from './ui/print.js';
 import { openActivity } from './ui/activity.js';
+import { pickIcon } from './ui/icons.js';
 import { openPrinterSettings, openAddPrinter, openShortcuts } from './ui/printer.js';
 
 const LS = {
@@ -81,6 +82,12 @@ export async function confirmIssues(report, total, { noun = 'Row' } = {}) {
   return (await dlg.closed) === true;
 }
 
+/** One queue item as POST/PUT /api/queue take it: item = { vars, n }. */
+function queueBody({ vars, n }, { template, slug, copies }) {
+  const recordSerial = checkVariables(template).builtins.includes('n');
+  return { template, slug: slug ?? null, name: template.name, vars: { ...vars }, n: recordSerial ? n : 1, copies, source: 'ui' };
+}
+
 class App extends EventTarget {
   constructor() {
     super();
@@ -99,6 +106,10 @@ class App extends EventTarget {
     this.queue = [];
     this.queueMax = 500;
     this.queueEtag = null;
+    /** The queued label open in the editor, while one is: { id, name, vars, n, copies, slug }. */
+    this.queueEdit = null;
+    /** Printer and label size of recent prints, newest first: [{ printer, media }]. */
+    this.printedMedia = [];
   }
 
   emit(type, detail) {
@@ -159,7 +170,8 @@ class App extends EventTarget {
     for (const v of t.variables ?? []) if (!v.default) vars[v.key] = `{{${v.key}}}`;
     this.editor.setEnvironment({
       labelW: this.geo.labelW, labelH: this.geo.labelH, margins: this.geo.margins, dpi: this.geo.dpi,
-      widthPx: this.geo.widthPx, heightPx: this.geo.heightPx, vars, exactVars: this.rememberedValues(), n: 1,
+      widthPx: this.geo.widthPx, heightPx: this.geo.heightPx, vars,
+      exactVars: this.queueEdit ? { ...this.queueEdit.vars } : this.rememberedValues(), n: this.queueEdit?.n ?? 1,
     });
     this.emit('environment');
   }
@@ -222,6 +234,52 @@ class App extends EventTarget {
     }));
   }
 
+  /** Label sizes marked as favourites on the selected printer (media keywords or stock ids). */
+  favoriteMedia() {
+    return this.printer?.settings?.favorite_media ?? [];
+  }
+
+  isFavoriteMedia(choice) {
+    const favs = this.favoriteMedia();
+    return favs.includes(choice.id) || Boolean(choice.stock && favs.includes(choice.stock));
+  }
+
+  /** Mark or unmark a label size as a favourite of the selected printer. Resolves true when saved. */
+  async toggleFavoriteMedia(choice) {
+    const printer = this.printer;
+    if (!printer) return false;
+    const favs = this.favoriteMedia();
+    const next = this.isFavoriteMedia(choice)
+      ? favs.filter((f) => f !== choice.id && f !== choice.stock)
+      // A stock id names the product whatever keyword a printer gives it.
+      : [...favs, choice.stock ?? choice.id];
+    try {
+      const settings = await api.putSettings(printer.id, { favorite_media: next });
+      printer.settings = { ...printer.settings, ...settings };
+      this.emit('printers');
+      return true;
+    } catch (e) {
+      toast(`Not saved: ${e.message}`, { kind: 'error' });
+      return false;
+    }
+  }
+
+  /** Keywords of the label sizes last printed on the selected printer, newest first. */
+  recentMedia(limit = 5) {
+    const out = [];
+    for (const e of this.printedMedia) {
+      if (e.printer === this.printerId && !out.includes(e.media)) out.push(e.media);
+      if (out.length >= limit) break;
+    }
+    return out;
+  }
+
+  async loadPrintedMedia() {
+    try {
+      this.printedMedia = (await api.history(200)).filter((e) => e.media).map((e) => ({ printer: e.printer, media: e.media }));
+    } catch { /* the size list just has no "recently printed" group */ }
+  }
+
   /** The choice from mediaChoices() the open template is on, if any. */
   currentMediaChoice() {
     if (this.geo?.media) return this.geo.media.keyword;
@@ -262,7 +320,8 @@ class App extends EventTarget {
   }
 
   /** Make `template` the open document. */
-  setDocument(template, { slug = null, saved = false, pristine = false } = {}) {
+  setDocument(template, { slug = null, saved = false, pristine = false, queueEdit = null } = {}) {
+    this.queueEdit = queueEdit;
     const validation = validateTemplate(template);
     this.doc = {
       slug, validation,
@@ -501,6 +560,10 @@ class App extends EventTarget {
       await this.insertImage();
       return;
     }
+    if (type === 'icon') {
+      await this.insertIcon();
+      return;
+    }
     const overrides = type === 'text' ? { size_pt: 14, valign: 'middle', fit: 'shrink' } : {};
     const obj = ed.insert(type, overrides);
     if (obj && type === 'text') {
@@ -540,6 +603,24 @@ class App extends EventTarget {
     const w = Math.max(2, Math.round(up.width * k * 10) / 10);
     const h = Math.max(2, Math.round(up.height * k * 10) / 10);
     this.editor.insert('image', { asset: up.hash, w, h, x: Math.round(((labelW - w) / 2) * 10) / 10, y: Math.round(((labelH - h) / 2) * 10) / 10 });
+  }
+
+  // An icon object is only inserted once an icon has been chosen.
+  async insertIcon() {
+    const picked = await pickIcon();
+    if (!picked || !this.editor.canEdit) return;
+    const { labelW, labelH } = this.geo;
+    const side = Math.max(2, Math.round(Math.min(12, labelH * 0.8, labelW * 0.8) * 10) / 10);
+    this.editor.insert('icon', {
+      ...picked, w: side, h: side,
+      x: Math.round(((labelW - side) / 2) * 10) / 10, y: Math.round(((labelH - side) / 2) * 10) / 10,
+    });
+  }
+
+  async replaceIcon(id) {
+    const now = this.editor.object(id);
+    const picked = await pickIcon({ current: now?.icon ?? '', title: 'Change the icon' });
+    if (picked && this.editor.canEdit) this.editor.update(picked, { ids: [id] });
   }
 
   async replaceImage(id) {
@@ -790,10 +871,7 @@ class App extends EventTarget {
    */
   async addToQueue(items, { template = clone(this.template), slug = this.dirty ? null : this.doc.slug, copies = this.copies } = {}) {
     if (!items.length) return null;
-    const recordSerial = checkVariables(template).builtins.includes('n');
-    const body = items.map(({ vars, n }) => ({
-      template, slug: slug ?? null, name: template.name, vars: { ...vars }, n: recordSerial ? n : 1, copies, source: 'ui',
-    }));
+    const body = items.map((item) => queueBody(item, { template, slug, copies }));
     try {
       const res = await api.addToQueue(body);
       this.queueEtag = null;
@@ -810,9 +888,72 @@ class App extends EventTarget {
     }
   }
 
+  /**
+   * Open a queued label in the editor to change its design or values. It
+   * stays queued as it was until it is put back with updateQueueItem().
+   */
+  async editQueueItem(item) {
+    if (!(await this.confirmDiscard())) return false;
+    this.setDocument(clone(item.template), {
+      pristine: true,
+      queueEdit: { id: item.id, name: item.name, vars: { ...(item.vars ?? {}) }, n: item.n ?? 1, copies: item.copies ?? 1, slug: item.slug ?? null },
+    });
+    return true;
+  }
+
+  /** Leave queue-edit mode; the queued label stays as it was. */
+  stopQueueEdit() {
+    if (!this.queueEdit) return;
+    this.queueEdit = null;
+    this.updateEnvironment();
+    this.emit('document');
+  }
+
+  /**
+   * Put the label being edited back in the queue, in its old place:
+   * item = { vars, n }. Resolves true when the queue was updated.
+   */
+  async updateQueueItem(item, { template = clone(this.template), copies = 1 } = {}) {
+    const edit = this.queueEdit;
+    if (!edit) return false;
+    // The snapshot's slug still names its template only while the design is unchanged.
+    const slug = this.dirty ? null : edit.slug;
+    const body = queueBody(item, { template, slug, copies });
+    try {
+      await api.replaceQueueItem(edit.id, body);
+    } catch (e) {
+      if (e.code !== 'queue_item_not_found') {
+        toast(`The queue was not updated: ${e.message}`, { kind: 'error' });
+        return false;
+      }
+      // Printed or removed meanwhile: offer to queue the edited label anew.
+      const again = await confirmDialog({
+        title: 'No longer in the queue',
+        message: `“${edit.name}” left the queue while you edited it (it was printed or removed). Add the edited label to the queue as a new item?`,
+        confirmLabel: 'Add to queue',
+      });
+      if (!again) return false;
+      const added = await this.addToQueue([item], { template, slug, copies });
+      if (added) this.stopQueueEdit();
+      return Boolean(added);
+    }
+    this.stopQueueEdit();
+    this.queueEtag = null;
+    await this.loadQueue();
+    toast(`Updated “${template.name}” in the queue`, {
+      kind: 'success',
+      actions: [{ label: 'Open queue', onSelect: (t) => { t.close(); this.openActivity('queue'); } }],
+    });
+    return true;
+  }
+
   /** The Queue button: the open label with its last-used values and the copies. */
   async queueCurrent() {
     if (!this.template) return;
+    if (this.queueEdit) {
+      openPrintDialog(this, { queueEdit: this.queueEdit });
+      return;
+    }
     const values = {};
     const remembered = this.rememberedValues();
     for (const v of this.template.variables ?? []) values[v.key] = remembered[v.key] ?? v.default ?? '';
@@ -918,6 +1059,19 @@ class App extends EventTarget {
     return out;
   }
 
+  /**
+   * Add the fonts installed on the server (docs/fonts.md) to the font list.
+   * Problems with the fonts folder go to the console: they are for whoever
+   * looks after the server.
+   */
+  async loadServerFonts() {
+    try {
+      const { families, problems } = await api.fonts();
+      addFonts(families);
+      for (const p of problems ?? []) console.warn(`PeelPrint fonts folder: ${p}`);
+    } catch { /* an older server has no /api/fonts */ }
+  }
+
   // -- start -------------------------------------------------------------
 
   async start() {
@@ -964,7 +1118,10 @@ class App extends EventTarget {
       this.loadPrinters(),
       this.refreshTemplates(),
       api.stock().catch(() => []),
+      this.loadServerFonts(),
+      this.loadPrintedMedia(),
     ]);
+    this.on('printed', () => this.loadPrintedMedia());
     this.stock = stock;
     const last = lsGet(LS.lastTemplate);
     this.started = true;
@@ -1019,7 +1176,7 @@ class App extends EventTarget {
     // Typing in a field, or steering a menu or list, is never a canvas shortcut.
     if (target.closest('input, textarea, select, [contenteditable], [role="menu"], [role="listbox"], .popover')) return;
     if (!mod && !e.altKey && key.length === 1) {
-      const tool = { t: 'text', b: 'barcode', q: 'qr', i: 'image', r: 'rect', l: 'line', e: 'ellipse' }[key];
+      const tool = { t: 'text', b: 'barcode', q: 'qr', i: 'image', c: 'icon', r: 'rect', l: 'line', e: 'ellipse' }[key];
       if (tool && OBJECT_TYPES.includes(tool)) {
         e.preventDefault();
         this.insert(tool);

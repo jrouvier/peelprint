@@ -5,6 +5,9 @@
 // Tests share one server, so they run one at a time, and each one first puts
 // the server into the state it needs through the HTTP API.
 
+import { copyFileSync, mkdirSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { test, expect } from '../lib/test.mjs';
 import {
   DYMO_URI, ensureDymo, putTemplate, getJSON, uploadAsset, lastJobId, waitForJobs, jobFile,
@@ -140,8 +143,30 @@ test('create a template with one of each object type, save, reload, reopen', asy
   await insert.getByTitle('Insert image (I)').click();
   await (await chooser).setFiles({ name: 'jar.png', mimeType: 'image/png', buffer: logoPng() });
 
+  // An icon is chosen from the bundled library: Enter takes the best match.
+  await insert.getByTitle('Insert icon (C)').click();
+  const picker = page.getByRole('dialog', { name: 'Choose an icon' });
+  await expect(picker.getByRole('status')).toContainText(/7,\d{3} icons/);
+  await picker.getByRole('searchbox', { name: 'Search icons' }).fill('zzzz');
+  await expect(picker.getByRole('status')).toHaveText('No icon matches. Try another word.');
+  await picker.getByRole('searchbox', { name: 'Search icons' }).fill('alert');
+  await expect(picker.getByRole('button', { name: 'alert', exact: true })).toBeVisible();
+  await page.keyboard.press('Enter');
+  await expect(picker).toBeHidden();
+  const panel = page.locator('#panel');
+  await expect(panel.locator('.icon-name')).toHaveText('alert');
+  // Change it: the current icon is marked, and a click picks another.
+  await panel.getByRole('button', { name: 'Change…' }).click();
+  const changer = page.getByRole('dialog', { name: 'Change the icon' });
+  await changer.getByRole('combobox', { name: 'Category' }).selectOption({ label: 'Food / Drink' });
+  await changer.getByRole('searchbox', { name: 'Search icons' }).fill('fork knife');
+  await changer.getByRole('button', { name: 'silverware fork knife', exact: true }).click();
+  await expect(panel.locator('.icon-name')).toHaveText('silverware fork knife');
+  await expect(panel.locator('.panel-info')).toContainText(/Drawn [\d.]+ mm \(\d+ dots\) across/);
+
   const layers = page.getByRole('list', { name: 'Objects on the label, top first' }).getByRole('button');
-  await expect(layers).toHaveCount(7);
+  await expect(layers).toHaveCount(8);
+  await expect(layers.first()).toHaveText('Icon silverware fork knife');
 
   const name = page.getByRole('textbox', { name: 'Template name' });
   await name.fill('Every object');
@@ -150,7 +175,11 @@ test('create a template with one of each object type, save, reload, reopen', asy
   await expect(toast(page, 'Saved “Every object”')).toBeVisible();
 
   const saved = await getJSON(request, '/api/templates/every-object');
-  expect(saved.objects.map((o) => o.type).sort()).toEqual(['barcode', 'ellipse', 'image', 'line', 'qr', 'rect', 'text']);
+  expect(saved.objects.map((o) => o.type).sort()).toEqual(['barcode', 'ellipse', 'icon', 'image', 'line', 'qr', 'rect', 'text']);
+  const savedIcon = saved.objects.find((o) => o.type === 'icon');
+  expect(savedIcon.icon).toBe('mdi:silverware-fork-knife');
+  expect(savedIcon.path).toMatch(/^M[\d.]/);
+  expect(savedIcon.w).toBe(savedIcon.h);
   expect(saved.objects.find((o) => o.type === 'text').text).toBe('Spice rack');
   expect(saved.objects.find((o) => o.type === 'image').asset).toMatch(/^[0-9a-f]{64}$/);
   expect(saved.media).toMatchObject({ stock: 'dymo-30252' });
@@ -159,7 +188,7 @@ test('create a template with one of each object type, save, reload, reopen', asy
   await page.reload();
   await expect(page.locator('html')).toHaveAttribute('data-ready', 'true');
   await expect(name).toHaveValue('Every object');
-  await expect(layers).toHaveCount(7);
+  await expect(layers).toHaveCount(8);
   await expect(page.getByRole('button', { name: 'Save (no changes)' })).toBeVisible();
 
   // A new label, then the saved one again from the template browser.
@@ -167,7 +196,7 @@ test('create a template with one of each object type, save, reload, reopen', asy
   await expect(name).toHaveValue(/^Untitled label/);
   await expect(layers).toHaveCount(0);
   await openTemplate(page, 'Every object');
-  await expect(layers).toHaveCount(7);
+  await expect(layers).toHaveCount(8);
   expect(await page.evaluate(async () => (await import('/js/main.js')).app.dirty)).toBe(false);
 });
 
@@ -377,4 +406,137 @@ test('queue: add a batch and an MCP label, print all, printed labels leave the q
   }
   const { history } = await getJSON(request, '/api/history?limit=2');
   expect(history.every((h) => h.queue_id && h.queue_source === 'ui')).toBe(true);
+});
+
+test('label sizes: starred and recently printed sizes lead the list; New starts an empty label', async ({ page, request }) => {
+  await standardSetup(request, { favorite_media: [] });
+  await openApp(page);
+  await openTemplate(page, 'Pantry jar');
+
+  // Print once, so this size is the most recently printed one.
+  const since = lastJobId();
+  await topbarPrint(page).click();
+  const form = page.getByRole('dialog', { name: 'Print “Pantry jar”' });
+  await form.getByRole('button', { name: 'Print', exact: true }).click();
+  await expect(form).toBeHidden();
+  await waitForJobs(since, 1);
+
+  const mediaBtn = page.getByRole('button', { name: /^Label: / });
+  await mediaBtn.click();
+  const list = page.getByRole('listbox', { name: 'Label sizes' });
+  const groups = list.locator('.media-group');
+  await expect(groups.first()).toHaveText('Recently printed');
+  await expect(list.getByRole('option').first()).toContainText('30252');
+  await expect(page.getByText('Star the sizes you have to keep them at the top.')).toBeVisible();
+
+  // Star a size from further down: it moves to the top and is stored on the server.
+  const target = list.locator('.media-group', { hasText: 'Label stock' }).locator('xpath=following-sibling::*[1]');
+  const targetName = await target.locator('.media-name').textContent();
+  await target.getByRole('button', { name: `Add ${targetName} to your labels` }).click();
+  await expect(groups.first()).toHaveText('Your labels');
+  await expect(list.getByRole('option').first()).toContainText(targetName);
+  await expect(page.getByText('Star the sizes you have to keep them at the top.')).toBeHidden();
+  const { printers } = await getJSON(request, '/api/printers');
+  expect(printers.find((p) => p.id === 'dymo').settings.favorite_media).toHaveLength(1);
+
+  // It is still there after a reload, and choosing it changes the label.
+  await page.reload();
+  await expect(page.locator('html')).toHaveAttribute('data-ready', 'true');
+  await mediaBtn.click();
+  await expect(groups.first()).toHaveText('Your labels');
+  await list.getByRole('option').first().click();
+  await expect(page.getByRole('button', { name: `Label: ${targetName}`, exact: false })).toBeVisible();
+
+  // Unstar it again.
+  await mediaBtn.click();
+  await list.getByRole('button', { name: `Remove ${targetName} from your labels` }).click();
+  await expect(groups.first()).toHaveText('Recently printed');
+  await page.keyboard.press('Escape');
+
+  // New: an empty label, after asking about the unsaved size change.
+  await page.getByRole('button', { name: 'New label' }).click();
+  await page.getByRole('button', { name: 'Discard changes' }).click();
+  const name = page.getByRole('textbox', { name: 'Template name' });
+  await expect(name).toHaveValue(/^Untitled label/);
+  await expect(page.getByRole('list', { name: 'Objects on the label, top first' }).getByRole('button')).toHaveCount(0);
+  // A reload does not bring the old label back.
+  await page.reload();
+  await expect(page.locator('html')).toHaveAttribute('data-ready', 'true');
+  await expect(name).toHaveValue(/^Untitled label/);
+});
+
+test('queue: preview a label full size, edit it and put it back in its place', async ({ page, request }) => {
+  await standardSetup(request);
+  await request.delete('/api/queue');
+  const jar = pantryJar();
+  const added = await request.post('/api/queue', {
+    data: { items: [{ template: jar, vars: { item: 'Basmati rice' }, source: 'mcp' }, { template: jar, vars: { item: 'Rolled oats' } }] },
+  });
+  expect(added.status()).toBe(201);
+  const [first, second] = (await added.json()).items;
+  await openApp(page);
+
+  await page.locator('#topbar').getByRole('button', { name: /^Print queue/ }).click();
+  const panel = page.getByRole('dialog', { name: 'Queue, jobs and history' });
+  await expect(panel.locator('.queue-item')).toHaveCount(2);
+
+  // A click on the thumbnail shows the label large.
+  await panel.getByRole('button', { name: 'Show Pantry jar full size' }).first().click();
+  const preview = page.getByRole('dialog', { name: 'Pantry jar' });
+  const big = preview.getByRole('img', { name: 'Pantry jar as it will print' });
+  await expect(big).toBeVisible();
+  await expect(preview).toContainText('item: Basmati rice');
+  expect((await big.boundingBox()).width).toBeGreaterThan(300);
+  await preview.getByRole('button', { name: 'Close' }).click();
+  await expect(preview).toBeHidden();
+
+  // Edit opens it in the editor; the queue keeps it until it is put back.
+  await panel.getByRole('button', { name: 'Edit Pantry jar' }).first().click();
+  await expect(panel).toBeHidden();
+  const banner = page.locator('#banners .banner-queue');
+  await expect(banner).toContainText('Editing a queued label.');
+  await banner.getByRole('button', { name: 'Update in queue…' }).click();
+  const form = page.getByRole('dialog', { name: 'Update “Pantry jar” in the queue' });
+  await expect(form.getByRole('tab')).toHaveCount(0);
+  await expect(form.getByRole('button', { name: /^Print/ })).toHaveCount(0);
+  const field = form.getByRole('textbox').first();
+  await expect(field).toHaveValue('Basmati rice');
+  await field.fill('Jasmine rice');
+  await form.getByRole('button', { name: 'Update in queue' }).click();
+  await expect(form).toBeHidden();
+  await expect(banner).toBeHidden();
+
+  const { items } = await getJSON(request, '/api/queue');
+  expect(items).toHaveLength(2);
+  expect(items[0].id).not.toBe(first.id);
+  expect(items[0].vars).toEqual({ item: 'Jasmine rice' });
+  expect(items[0].added).toBe(first.added);
+  expect(items[1].id).toBe(second.id);
+});
+
+test('a font dropped into the fonts folder is offered in the editor and drawn', async ({ page, request }) => {
+  await standardSetup(request);
+  // docs/fonts.md: one folder per family; the style comes from the file name.
+  const dir = join(process.env.PEELPRINT_E2E_DATA, 'fonts', 'Test Face');
+  mkdirSync(dir, { recursive: true });
+  copyFileSync(fileURLToPath(new URL('../../peelprint/static/fonts/b612/B612-Bold.woff2', import.meta.url)), join(dir, 'TestFace-Bold.woff2'));
+  try {
+    const listed = await getJSON(request, '/api/fonts');
+    expect(listed.families.map((f) => f.family)).toEqual(['Test Face']);
+    const jar = { ...pantryJar(), name: 'Font test' };
+    jar.objects = jar.objects.map((o) => (o.type === 'text' ? { ...o, font: 'Test Face', weight: 700, italic: false } : o));
+    await putTemplate(request, 'font-test', jar);
+
+    await openApp(page);
+    await openTemplate(page, 'Font test');
+    await expect.poll(() => page.evaluate(() => [...document.fonts]
+      .some((f) => f.family.replace(/"/g, '') === 'Test Face' && f.status === 'loaded'))).toBe(true);
+    await page.getByRole('list', { name: 'Objects on the label, top first' }).getByRole('button', { name: '{{item}}' }).click();
+    const font = page.getByLabel('Font', { exact: true });
+    await expect(font).toHaveValue('Test Face');
+    await expect(font.locator('option', { hasText: 'not installed' })).toHaveCount(0);
+    await expect(page.getByText(/Drawn with Inter/)).toHaveCount(0);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

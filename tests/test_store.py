@@ -53,6 +53,9 @@ TEMPLATE = {
         {"id": "o6", "type": "line", "x": 3, "y": 16, "x2": 85, "y2": 16, "stroke_mm": 0.3},
         {"id": "o7", "type": "ellipse", "x": 0, "y": 0, "w": 10, "h": 10, "stroke_mm": 0.3,
          "fill": True},
+        {"id": "o8", "type": "icon", "x": 60, "y": 2, "w": 8, "h": 8, "rotate": 90,
+         "icon": "mdi:alert", "path": "M13 14H11V9H13M13 18H11V16H13M1 21H23L12 2L1 21Z",
+         "invert": False},
     ],
 }
 
@@ -318,6 +321,13 @@ def mutated(path: str, value, *, delete: bool = False) -> dict:
         ("objects.3.threshold", 300, "at most 255"),
         ("objects.4.stroke_mm", -0.1, "at least 0"),
         ("objects.4.fill", 1, "true or false"),
+        ("objects.7.path", "", "SVG path data"),
+        ("objects.7.path", "L1 1", "SVG path data"),
+        ("objects.7.path", "M1 1<script>", "SVG path data"),
+        ("objects.7.path", "M1 1" * 6000, "at most 20000 characters"),
+        ("objects.7.path", 7, "must be a string"),
+        ("objects.7.icon", "x" * 101, "at most 100 characters"),
+        ("objects.7.invert", "yes", "true or false"),
     ],
 )
 def test_invalid_templates(path: str, value, fragment: str):
@@ -330,7 +340,7 @@ def test_invalid_templates(path: str, value, fragment: str):
     "path",
     ["peelprint", "name", "media", "media.width_mm", "objects.0.id", "objects.0.type",
      "objects.0.x", "objects.0.w", "objects.0.text", "objects.1.symbology", "objects.2.data",
-     "objects.3.asset", "objects.5.x2"],
+     "objects.3.asset", "objects.5.x2", "objects.7.path"],
 )
 def test_required_template_fields(path: str):
     with pytest.raises(ValidationError):

@@ -58,11 +58,16 @@ PRINTER_SETTING_DEFAULTS: dict[str, Any] = {
     "default_media": None,
     "options": {},
     "media_mode": "keyword",
+    "favorite_media": [],
 }
+
+#: How many label sizes a printer may have marked as favourites.
+MAX_FAVORITE_MEDIA = 64
 
 _TOP_LEVEL_KEYS = {
     "listen",
     "data_dir",
+    "fonts_dir",
     "auth",
     "trusted_origins",
     "allowed_hosts",
@@ -102,6 +107,9 @@ class Config:
     listen_host: str = "0.0.0.0"
     listen_port: int = 8080
     data_dir: Path = Path(".")
+    #: Fonts added on this server, one folder per family (peelprint/userfonts.py).
+    #: None means ``fonts`` in the data directory.
+    fonts_dir: Path | None = None
     auth: AuthConfig | None = None
     trusted_origins: tuple[str, ...] = ()
     #: Extra names this server may be addressed by (the ``Host`` header), on
@@ -240,6 +248,17 @@ def validate_printer_settings(values: dict[str, Any]) -> dict[str, Any]:
             out[key] = value
         elif key == "options":
             out[key] = validate_options(value)
+        elif key == "favorite_media":
+            if (
+                not isinstance(value, list)
+                or len(value) > MAX_FAVORITE_MEDIA
+                or not all(isinstance(v, str) and 0 < len(v) <= 255 for v in value)
+            ):
+                raise ValueError(
+                    "favorite_media must be a list of at most "
+                    f"{MAX_FAVORITE_MEDIA} media keywords or stock ids"
+                )
+            out[key] = list(dict.fromkeys(value))
     return out
 
 
@@ -325,6 +344,10 @@ def load_config(
         raise ConfigError("data_dir must be a path")
     data_path = Path(chosen_dir).expanduser() if chosen_dir else default_data_dir()
 
+    fonts_dir = raw.get("fonts_dir")
+    if fonts_dir is not None and (not isinstance(fonts_dir, str) or not fonts_dir.strip()):
+        raise ConfigError("fonts_dir must be a path")
+
     auth = None
     if "auth" in raw:
         table = raw["auth"]
@@ -381,6 +404,7 @@ def load_config(
         listen_host=host,
         listen_port=port,
         data_dir=data_path,
+        fonts_dir=Path(fonts_dir).expanduser() if fonts_dir else None,
         auth=auth,
         trusted_origins=tuple(origins),
         allowed_hosts=tuple(hosts),

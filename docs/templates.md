@@ -1,0 +1,88 @@
+# Templates
+
+A label design is saved as a template and reused: open it, fill in its
+variables, print. Templates are normally made in the editor; this page
+describes the file behind one, for editing by hand or generating from a
+script.
+
+A template is one JSON file. All lengths are millimetres, and the origin is the
+top-left corner of the label as you read it.
+
+```json
+{
+  "peelprint": 1,
+  "name": "Pantry jar",
+  "media": { "width_mm": 88.9, "height_mm": 28.6, "stock": "dymo-30252" },
+  "orientation": "landscape",
+  "shape": "rect",
+  "variables": [
+    { "key": "item", "label": "Item", "default": "" },
+    { "key": "date", "label": "Date", "default": "{{today}}" }
+  ],
+  "objects": [
+    { "id": "o1", "type": "text", "x": 3, "y": 2, "w": 82, "h": 14, "rotate": 0,
+      "text": "{{item}}", "font": "Inter", "size_pt": 22, "weight": 700, "italic": false,
+      "align": "center", "valign": "middle", "fit": "shrink", "line_height": 1.1,
+      "invert": false },
+    { "id": "o2", "type": "barcode", "x": 3, "y": 17, "w": 30, "h": 9,
+      "symbology": "code128", "data": "{{item}}", "show_text": false },
+    { "id": "o3", "type": "qr", "x": 70, "y": 10, "w": 16, "h": 16,
+      "data": "https://example.com/", "ecc": "M" },
+    { "id": "o4", "type": "rect", "x": 1, "y": 1, "w": 86, "h": 26,
+      "stroke_mm": 0.4, "fill": false, "radius_mm": 2 },
+    { "id": "o5", "type": "line", "x": 3, "y": 16, "x2": 85, "y2": 16, "stroke_mm": 0.3 }
+  ]
+}
+```
+
+- `peelprint` is the format version, currently 1. The server refuses to save a
+  template with a newer version than it understands.
+- `shape` is `rect`, `rounded` or `ellipse`. `orientation` is `landscape` or
+  `portrait`.
+- Object types are `text`, `barcode`, `qr`, `image`, `icon`, `rect`, `line`
+  and `ellipse`. Every object needs a unique `id`, `x` and `y`, and `w` and `h`
+  (a `line` has `x2` and `y2` instead). `rotate` is 0, 90, 180 or 270.
+- Text `fit` is `none`, `shrink` (reduce the size until the text fits its box)
+  or `grow` (fill the box). It is applied after variables are filled in, so
+  every label in a batch is fitted on its own.
+- Text uses fonts served by PeelPrint, never the client's system fonts, so a
+  template looks the same from every client. Eleven families come with it
+  (Inter, Atkinson Hyperlegible, Roboto Condensed, Barlow Condensed, JetBrains
+  Mono, IBM Plex Sans and Mono, Liberation Sans, B612, B612 Mono and Archivo
+  Black). To add your own, put them in the `fonts/` folder of the data
+  directory: see [Fonts](fonts.md).
+- An `image` refers to an uploaded file by its hash (`"asset": "<sha256>"`),
+  with `dither` set to `threshold`, `floyd-steinberg` or `atkinson`.
+- An `icon` holds the outline it draws as SVG path data on a 24 × 24 grid
+  (`"path": "M13 14H11V9H13..."`), filled black, and the name it came from
+  (`"icon": "mdi:alert"`). `invert` draws it white on a black box. See
+  [Icons](icons.md).
+- Keys the server does not know are kept as they are, never dropped.
+- A template's slug, its file name and URL, is 1 to 64 characters of `a-z`,
+  `0-9` and `-`, and does not start with `-`.
+
+## Variables
+
+Variables can be used in a text object's `text` and in the `data` of barcodes
+and QR codes.
+
+| Write | Prints |
+|---|---|
+| `{{key}}` | The value of the template variable `key`. |
+| `{{today}}` | Today's date, as `2026-12-15`. |
+| `{{today:%b %d, %Y}}` | Today's date in a strftime-style format: `Dec 15, 2026`. Month and day names are always English. |
+| `{{time}}` | The time, as `14:05`. Takes a format too: `{{time:%H:%M:%S}}`. |
+| `{{n}}` | The serial number of the label within a batch, starting at 1. |
+| `{{n:04}}` | The serial number padded with zeros to 4 digits: `0007`. |
+| `\{{` | A literal `{{`. |
+
+- Variable keys start with a letter or `_`, followed by letters, digits or
+  `_`. Spaces inside the braces are ignored.
+- Dates and times are those of the browser that prints.
+- A variable's `default` may itself use the built-ins, as `date` does above.
+- **The backslash is special only directly before `{{`.** Anywhere else it is
+  an ordinary character, and a single `{` or `}` needs no escape. To print a
+  backslash followed by a variable's value, double it: `\\{{dir}}`.
+- A `{{...}}` that is neither a template variable nor a built-in is printed
+  exactly as written, and reported as a warning. It never prints blank, so a
+  typo such as `{{iten}}` shows up in the preview.

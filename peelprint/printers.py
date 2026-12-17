@@ -534,6 +534,7 @@ class PrinterRegistry:
         """Effective settings: defaults, then config.toml, then settings.json."""
         merged = dict(PRINTER_SETTING_DEFAULTS)
         merged["options"] = {}
+        merged["favorite_media"] = []
         layers = [entry.file_settings, self.store.read_settings()["printers"].get(entry.id, {})]
         for layer in layers:
             if not isinstance(layer, dict):

@@ -3,8 +3,8 @@
 // shared geometry.js and preflight.js) on a native Skia canvas
 // (@napi-rs/canvas) instead of a browser's.
 //
-// The bundled WOFF2 fonts are registered with the canvas directly (Skia reads
-// WOFF2). @napi-rs/canvas does not pick the right face when one family has
+// The bundled WOFF2 fonts, and the fonts installed on the PeelPrint server
+// (ServerFonts), are registered with the canvas directly (Skia reads WOFF2). @napi-rs/canvas does not pick the right face when one family has
 // several weights and styles (it draws every request with the same face), so
 // each face is registered under its own name ("PeelPrint Inter 700 italic")
 // and the context the renderer draws on rewrites `ctx.font` to that name.
@@ -15,6 +15,7 @@
 // the bitmap that print_label/print_queue would send from here.
 
 import { existsSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createCanvas, GlobalFonts, loadImage } from '@napi-rs/canvas';
@@ -32,16 +33,22 @@ export function staticDir() {
 
 let corePromise = null;
 
-/** Load the pure frontend modules once: { model, render, vars, bitmap, geometry, preflight }. */
+/** Load the pure frontend modules once: { model, render, vars, bitmap, geometry, preflight, icons, iconLibrary() }. */
 export function loadCore() {
   if (!corePromise) {
     const dir = staticDir();
     const mod = (name) => import(pathToFileURL(join(dir, 'js', name)).href);
-    corePromise = Promise.all(['model.js', 'render.js', 'vars.js', 'bitmap.js', 'geometry.js', 'preflight.js'].map(mod))
-      .then(([model, render, vars, bitmap, geometry, preflight]) => {
+    corePromise = Promise.all(['model.js', 'render.js', 'vars.js', 'bitmap.js', 'geometry.js', 'preflight.js', 'icons.js'].map(mod))
+      .then(([model, render, vars, bitmap, geometry, preflight, icons]) => {
+        let library = null;
+        // The bundled icon library (vendor/mdi/icons.json), read on first use.
+        const iconLibrary = () => {
+          library ??= readFile(join(dir, 'vendor', 'mdi', 'icons.json'), 'utf8').then((s) => icons.iconLibrary(JSON.parse(s)));
+          return library;
+        };
         const { failed: failedFonts, aliases } = registerFonts(model, dir);
         render.setCanvasFactory((w, h) => fontMappingCanvas(createCanvas(w, h), aliases));
-        return { model, render, vars, bitmap, geometry, preflight, failedFonts };
+        return { model, render, vars, bitmap, geometry, preflight, icons, iconLibrary, failedFonts, aliases };
       });
   }
   return corePromise;
@@ -117,14 +124,75 @@ function failedFacesFor(core, template) {
   return core.failedFonts.filter((f) => used.has(f.file));
 }
 
-/** Decoded images by asset hash, fetched from the PeelPrint server on demand. */
+let serverFontSerial = 0;
+
+/**
+ * Fonts installed on the PeelPrint server (docs/fonts.md): added to
+ * model.FONTS and registered with the canvas, each face under its own name
+ * as the bundled ones are. The list is read again at most every `maxAgeMs`,
+ * so a family dropped into the server's fonts folder turns up within a
+ * minute; a file replaced under the same name needs a restart.
+ */
+export class ServerFonts {
+  constructor(client, { maxAgeMs = 30_000 } = {}) {
+    this.client = client;
+    this.maxAgeMs = maxAgeMs;
+    this.checked = -Infinity;
+    this.pending = null;
+    this.registered = new Map(); // face key -> file
+  }
+
+  /** Bring the font list up to date (never throws: a missing font is reported when used). */
+  sync(core) {
+    if (Date.now() - this.checked < this.maxAgeMs) return Promise.resolve();
+    if (!this.pending) {
+      this.pending = this.load(core).finally(() => {
+        this.pending = null;
+        this.checked = Date.now();
+      });
+    }
+    return this.pending;
+  }
+
+  async load(core) {
+    let list;
+    try {
+      list = await this.client.fonts();
+    } catch {
+      return; // an older server has no /api/fonts
+    }
+    for (const family of core.model.addFonts(list?.families)) {
+      for (const face of family.faces) {
+        const key = faceKey(family.family, face.weight, face.italic);
+        if (this.registered.get(key) === face.file) continue;
+        const entry = { family: family.family, weight: face.weight, italic: face.italic, file: face.file };
+        let ok = false;
+        try {
+          const alias = `PeelPrint server ${++serverFontSerial} ${family.family} ${face.weight}${face.italic ? ' italic' : ''}`;
+          ok = Boolean(GlobalFonts.register(await this.client.fontFile(face.file), alias));
+          if (ok) core.aliases.set(key, alias);
+        } catch {
+          ok = false;
+        }
+        const at = core.failedFonts.findIndex((f) => f.file === face.file);
+        if (at >= 0) core.failedFonts.splice(at, 1);
+        if (ok) this.registered.set(key, face.file);
+        else core.failedFonts.push(entry);
+      }
+    }
+  }
+}
+
+/** Decoded images by asset hash, and the server's fonts, fetched from the PeelPrint server on demand. */
 export class AssetCache {
   constructor(client) {
     this.client = client;
     this.images = new Map();
+    this.fonts = new ServerFonts(client);
   }
 
-  async prepare(template) {
+  async prepare(template, core = null) {
+    if (core) await this.fonts.sync(core);
     for (const obj of template.objects ?? []) {
       if (obj?.type !== 'image' || typeof obj.asset !== 'string' || this.images.has(obj.asset)) continue;
       if (!/^[0-9a-f]{64}$/.test(obj.asset)) continue;
@@ -148,7 +216,7 @@ export class AssetCache {
 export async function renderLabel(core, assets, template, { vars = {}, n = 1, printer = null } = {}) {
   const { geometry, preflight, render } = core;
   const geo = geometry.computeGeometry(template, printer);
-  const images = await assets.prepare(template);
+  const images = await assets.prepare(template, core);
   const opts = { dpi: geo.dpi, widthPx: geo.widthPx ?? undefined, heightPx: geo.heightPx ?? undefined, images, n, imageData: false };
   const result = render.renderDetailed(template, vars, opts);
   const issues = preflight.labelIssues(template, result, { failedFonts: failedFacesFor(core, template) });

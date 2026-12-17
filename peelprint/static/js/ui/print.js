@@ -22,7 +22,12 @@ function paint(canvas, bitmap) {
   ctx.putImageData(img, 0, 0);
 }
 
-export function openPrintDialog(app) {
+/**
+ * opts.queueEdit: the queued label open in the editor (app.queueEdit). The
+ * form then fills in its values and copies and puts it back in the queue in
+ * its old place, instead of printing.
+ */
+export function openPrintDialog(app, { queueEdit = null } = {}) {
   const template = clone(app.template);
   const slug = app.dirty ? null : app.doc.slug;
   const printer = app.printer;
@@ -30,17 +35,17 @@ export function openPrintDialog(app) {
   const use = app.variableUse(template);
   const variables = template.variables ?? [];
   const memoryKey = app.doc.slug ?? `name:${template.name}`;
-  const remembered = app.rememberedValues();
+  const remembered = queueEdit ? queueEdit.vars : app.rememberedValues();
 
   const values = {};
   for (const v of variables) values[v.key] = remembered[v.key] ?? v.default ?? '';
   let tab = 'single';
-  let serial = 1;
+  let serial = queueEdit?.n ?? 1;
   let count = 10;
-  let copies = app.copies;
+  let copies = queueEdit?.copies ?? app.copies;
   let batch = null;
 
-  const dlg = openDialog({ title: `Print “${template.name}”`, className: 'dialog-print' });
+  const dlg = openDialog({ title: queueEdit ? `Update “${template.name}” in the queue` : `Print “${template.name}”`, className: 'dialog-print' });
 
   // -- single ------------------------------------------------------------
   const singlePane = h('div.print-pane', { role: 'tabpanel', id: 'print-pane-single', 'aria-labelledby': 'print-tab-single' });
@@ -142,7 +147,8 @@ export function openPrintDialog(app) {
 
   // -- what will be printed ---------------------------------------------------
   const items = () => {
-    if (tab === 'single') return [{ vars: { ...values }, n: serial }];
+    // A queued label keeps any values the form does not ask for.
+    if (tab === 'single') return [{ vars: { ...(queueEdit?.vars ?? {}), ...values }, n: serial }];
     if (!variables.length) return Array.from({ length: count }, (_, i) => ({ vars: {}, n: serial + i }));
     if (!batch) return [];
     return batch.records.map((record, i) => ({ vars: record, n: serial + i }));
@@ -166,7 +172,7 @@ export function openPrintDialog(app) {
     printBtn.append(icon('print'), tab === 'single' ? (copies > 1 ? `Print ${copies} copies` : 'Print') : `Print ${total} label${total === 1 ? '' : 's'}`);
     printBtn.disabled = busy || !list.length || !geo.media;
     queueBtn.disabled = busy || !list.length;
-    queueBtn.lastChild.textContent = list.length > 1 ? `Add ${list.length} to queue` : 'Add to queue';
+    queueBtn.lastChild.textContent = queueEdit ? 'Update in queue' : list.length > 1 ? `Add ${list.length} to queue` : 'Add to queue';
   }
   async function renderPreview() {
     const mine = ++ticket;
@@ -226,13 +232,21 @@ export function openPrintDialog(app) {
     onclick: async () => {
       const list = items();
       if (!list.length || busy) return;
-      if (tab === 'single') app.rememberValues({ ...values });
       setBusy(true);
-      const added = await app.addToQueue(list, { template, slug, copies });
+      let done;
+      if (queueEdit) done = await app.updateQueueItem(list[0], { template, copies });
+      else {
+        if (tab === 'single') app.rememberValues({ ...values });
+        done = await app.addToQueue(list, { template, slug, copies });
+      }
       setBusy(false);
-      if (added) dlg.close();
+      if (done) dlg.close();
     },
   }, icon('queue'), 'Add to queue');
+  if (queueEdit) {
+    queueBtn.classList.add('primary');
+    queueBtn.title = 'Put the changed label back in the queue, in its old place';
+  }
   const setBusy = (on) => {
     busy = on;
     for (const el of dlg.body.querySelectorAll('input, textarea, select, .tab, .print-form button')) {
@@ -317,25 +331,26 @@ export function openPrintDialog(app) {
 
   dlg.body.append(
     h('div.print-form',
-      tabs, singlePane, batchPane, run),
+      queueEdit ? null : tabs, singlePane, queueEdit ? null : batchPane, run),
     h('div.print-side',
       previews, notes,
       h('p.print-target', `${printer.name}, ${geo.media ? geo.media.name : fmtSize(geo.labelW, geo.labelH)}`)));
   dlg.el.append(h('div.dialog-footer',
     copiesField, h('span.status-gap'),
-    cancelBtn, queueBtn, printBtn));
+    cancelBtn, queueBtn, queueEdit ? null : printBtn));
 
   // Enter in a single-line field prints, as a form would.
   singlePane.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter' && e.target.matches('input') && !printBtn.disabled) {
+    const target = queueEdit ? queueBtn : printBtn;
+    if (e.key === 'Enter' && e.target.matches('input') && !target.disabled) {
       e.preventDefault();
-      printBtn.click();
+      target.click();
     }
   });
 
   updateButton();
   renderPreview();
-  const first = singlePane.querySelector('input, textarea') ?? printBtn;
+  const first = singlePane.querySelector('input, textarea') ?? (queueEdit ? queueBtn : printBtn);
   first.focus();
   if (first.select) first.select();
 }

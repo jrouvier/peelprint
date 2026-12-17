@@ -18,6 +18,8 @@
 // * `media.width_mm` / `media.height_mm` are the design-orientation size.
 //   `orientation` is descriptive metadata kept in step by setOrientation().
 
+import { pathProblem } from './icons.js';
+
 export const FORMAT_VERSION = 1;
 
 export const MM_PER_INCH = 25.4;
@@ -68,7 +70,7 @@ export function labelPixelSize(template, dpi) {
 
 // ---------------------------------------------------------- vocabulary ---
 
-export const OBJECT_TYPES = ['text', 'barcode', 'qr', 'image', 'rect', 'line', 'ellipse'];
+export const OBJECT_TYPES = ['text', 'barcode', 'qr', 'image', 'icon', 'rect', 'line', 'ellipse'];
 export const ROTATIONS = [0, 90, 180, 270];
 export const SHAPES = ['rect', 'rounded', 'ellipse'];
 export const ORIENTATIONS = ['landscape', 'portrait'];
@@ -136,10 +138,100 @@ export const FONTS = [
     family: 'Archivo Black',
     use: 'Bold display',
     faces: [{ weight: 400, italic: false, file: 'archivo-black/ArchivoBlack-Regular.woff2' }],
+  },  {
+    family: 'Barlow Condensed',
+    use: 'Narrow and very legible; more text per line',
+    faces: [
+      { weight: 400, italic: false, file: 'barlow-condensed/BarlowCondensed-Regular.woff2' },
+      { weight: 400, italic: true, file: 'barlow-condensed/BarlowCondensed-Italic.woff2' },
+      { weight: 700, italic: false, file: 'barlow-condensed/BarlowCondensed-Bold.woff2' },
+      { weight: 700, italic: true, file: 'barlow-condensed/BarlowCondensed-BoldItalic.woff2' },
+    ],
+  },
+  {
+    family: 'IBM Plex Sans',
+    use: 'Clean technical labels',
+    faces: [
+      { weight: 400, italic: false, file: 'ibm-plex-sans/IBMPlexSans-Regular.woff2' },
+      { weight: 400, italic: true, file: 'ibm-plex-sans/IBMPlexSans-Italic.woff2' },
+      { weight: 700, italic: false, file: 'ibm-plex-sans/IBMPlexSans-Bold.woff2' },
+      { weight: 700, italic: true, file: 'ibm-plex-sans/IBMPlexSans-BoldItalic.woff2' },
+    ],
+  },
+  {
+    family: 'IBM Plex Mono',
+    use: 'Monospaced, for codes and serials',
+    faces: [
+      { weight: 400, italic: false, file: 'ibm-plex-mono/IBMPlexMono-Regular.woff2' },
+      { weight: 400, italic: true, file: 'ibm-plex-mono/IBMPlexMono-Italic.woff2' },
+      { weight: 700, italic: false, file: 'ibm-plex-mono/IBMPlexMono-Bold.woff2' },
+      { weight: 700, italic: true, file: 'ibm-plex-mono/IBMPlexMono-BoldItalic.woff2' },
+    ],
+  },
+  {
+    family: 'Liberation Sans',
+    use: 'Same widths as Arial and Helvetica',
+    faces: [
+      { weight: 400, italic: false, file: 'liberation-sans/LiberationSans-Regular.woff2' },
+      { weight: 400, italic: true, file: 'liberation-sans/LiberationSans-Italic.woff2' },
+      { weight: 700, italic: false, file: 'liberation-sans/LiberationSans-Bold.woff2' },
+      { weight: 700, italic: true, file: 'liberation-sans/LiberationSans-BoldItalic.woff2' },
+    ],
+  },
+  {
+    family: 'B612',
+    use: 'Cockpit-display legibility at tiny sizes',
+    faces: [
+      { weight: 400, italic: false, file: 'b612/B612-Regular.woff2' },
+      { weight: 400, italic: true, file: 'b612/B612-Italic.woff2' },
+      { weight: 700, italic: false, file: 'b612/B612-Bold.woff2' },
+      { weight: 700, italic: true, file: 'b612/B612-BoldItalic.woff2' },
+    ],
+  },
+  {
+    family: 'B612 Mono',
+    use: 'Monospaced cockpit legibility',
+    faces: [
+      { weight: 400, italic: false, file: 'b612-mono/B612Mono-Regular.woff2' },
+      { weight: 400, italic: true, file: 'b612-mono/B612Mono-Italic.woff2' },
+      { weight: 700, italic: false, file: 'b612-mono/B612Mono-Bold.woff2' },
+      { weight: 700, italic: true, file: 'b612-mono/B612Mono-BoldItalic.woff2' },
+    ],
   },
 ];
 
 export const FONT_FAMILIES = FONTS.map((f) => f.family);
+
+const FACE_WEIGHTS = new Set([100, 200, 300, 400, 500, 600, 700, 800, 900]);
+
+/**
+ * Add the families a PeelPrint server offers on top of the bundled ones
+ * (GET /api/fonts, DESIGN.md D2): [{ family, faces: [{ weight, italic, file }] }],
+ * where `file` is an absolute URL path. FONTS and FONT_FAMILIES grow in
+ * place. A bundled family always wins over a server one of the same name, and
+ * a family already added is replaced (its files may have changed). Returns
+ * the families that were added or replaced.
+ */
+export function addFonts(families) {
+  const added = [];
+  for (const fam of Array.isArray(families) ? families : []) {
+    if (!fam || typeof fam.family !== 'string' || !fam.family || /["\\]/.test(fam.family)) continue;
+    const faces = (Array.isArray(fam.faces) ? fam.faces : [])
+      .filter((f) => f && FACE_WEIGHTS.has(f.weight) && typeof f.file === 'string' && f.file.startsWith('/'))
+      .map((f) => ({ weight: f.weight, italic: Boolean(f.italic), file: f.file }));
+    if (!faces.length) continue;
+    const at = FONTS.findIndex((f) => f.family === fam.family);
+    if (at >= 0 && !FONTS[at].server) continue;
+    const entry = { family: fam.family, use: 'Added on this server', server: true, faces };
+    if (at >= 0) FONTS[at] = entry;
+    else {
+      FONTS.push(entry);
+      FONT_FAMILIES.push(fam.family);
+    }
+    added.push(entry);
+  }
+  return added;
+}
 export const DEFAULT_FONT = 'Inter';
 
 /**
@@ -263,6 +355,14 @@ export const OBJECT_SCHEMA = {
     invert: bool({ default: false }),
     fit: oneOf(IMAGE_FIT, { default: 'contain' }),
   },
+  icon: {
+    ...BOX,
+    // Where the picture came from ("mdi:alert"); only a label for people.
+    icon: str({ default: '' }),
+    // The picture itself: SVG path data on a 24 x 24 grid, filled black.
+    path: str({ required: true, minLength: 1 }),
+    invert: bool({ default: false }),
+  },
   rect: {
     ...BOX,
     stroke_mm: num({ default: 0.3, min: 0 }),
@@ -372,6 +472,8 @@ const NEW_OBJECT = {
   barcode: { w: 40, h: 12, symbology: 'code128', data: '12345678' },
   qr: { w: 18, h: 18, data: 'https://example.com' },
   image: { w: 20, h: 20, asset: '' },
+  // A plain filled circle, so a new icon is valid before one is chosen.
+  icon: { w: 12, h: 12, path: 'M12 2A10 10 0 1 0 12 22A10 10 0 1 0 12 2Z' },
   rect: { w: 30, h: 15 },
   ellipse: { w: 15, h: 15 },
   line: {},
@@ -576,7 +678,7 @@ function checkRecord(record, schema, path, errors, unknown) {
  * unknown-font, font-substituted, reserved-variable-key, orientation-mismatch,
  * and (newer versions only) the downgraded error codes.
  * Error codes: type, required, range, enum, version, duplicate-id,
- * duplicate-variable, variable-key.
+ * duplicate-variable, variable-key, path.
  */
 export function validateTemplate(template) {
   const errors = [];
@@ -686,6 +788,10 @@ export function validateTemplate(template) {
         }
       } else {
         checkRecord(obj, schema, path, errors, unknownKeys);
+        if (obj.type === 'icon' && typeof obj.path === 'string' && obj.path !== '') {
+          const problem = pathProblem(obj.path);
+          if (problem) errors.push({ path: `${path}.path`, code: 'path', message: `${path}.path is not an icon outline: ${problem}` });
+        }
         if (obj.type === 'text' && typeof obj.font === 'string') {
           const face = resolveFace(obj.font, obj.weight ?? 400, obj.italic ?? false);
           if (!face.known) {

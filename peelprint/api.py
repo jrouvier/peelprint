@@ -17,6 +17,7 @@ import uuid
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -48,6 +49,7 @@ from .store import (
     strict_loads,
     validate_queue_item,
 )
+from .userfonts import FONT_TYPES, scan_fonts
 
 __all__ = ["ApiError", "App", "Request", "Response", "dispatch", "json_response"]
 
@@ -549,6 +551,32 @@ def get_asset(app: App, req: Request, digest: str) -> Response:
     return Response(200, data, ASSET_TYPES[ext], headers)
 
 
+def fonts_dir(config: Config) -> Path:
+    return config.fonts_dir if config.fonts_dir is not None else config.data_dir / "fonts"
+
+
+def list_fonts(app: App, req: Request) -> Response:
+    """Families added on this server (``fonts_dir``), read afresh each time."""
+    return json_response(scan_fonts(fonts_dir(app.config)).to_json())
+
+
+def get_font(app: App, req: Request, face: str, ext: str) -> Response:
+    found = scan_fonts(fonts_dir(app.config)).find(face, f".{ext}")
+    if found is None:
+        raise NotFound(face)
+    try:
+        data = found.path.read_bytes()
+        stat = found.path.stat()
+    except OSError:
+        raise NotFound(face) from None
+    etag = f'"f-{int(stat.st_mtime_ns)}-{len(data)}"'
+    headers = {"Cache-Control": "no-cache", "ETag": etag}
+    condition = req.headers.get("If-None-Match")
+    if condition is not None and etag_matches(condition, etag):
+        return Response(304, b"", "", headers)
+    return Response(200, data, FONT_TYPES[found.ext], headers)
+
+
 def get_stock(app: App, req: Request) -> Response:
     return json_response({"stock": app.catalog.entries})
 
@@ -589,6 +617,26 @@ def add_to_queue(app: App, req: Request) -> Response:
     except QueueFull as exc:
         raise ApiError(409, "queue_full", str(exc)) from None
     return json_response({"items": created, "count": count}, 201)
+
+
+def replace_queue_item(app: App, req: Request, item: str) -> Response:
+    """Replace one queued label, keeping its place: ``{"item": {...}}``.
+
+    The stored item gets a new id; 404 when the old one has left the queue
+    (printed or removed meanwhile).
+    """
+    if not QUEUE_ID_RE.fullmatch(item):
+        raise ApiError(404, "queue_item_not_found", "that label is not in the queue")
+    body = req.json_object()
+    checked = validate_queue_item(body.get("item"), "item")
+    try:
+        replaced = app.store.replace_queue_item(item, checked)
+    except QueueFull as exc:
+        raise ApiError(409, "queue_full", str(exc)) from None
+    if replaced is None:
+        raise ApiError(404, "queue_item_not_found", "that label is no longer in the queue")
+    stored, count = replaced
+    return json_response({"item": stored, "replaced": item, "count": count})
 
 
 def remove_from_queue(app: App, req: Request, item: str) -> Response:
@@ -656,10 +704,15 @@ ROUTES = [
     ),
     _route("GET", f"/api/assets/{_DIGEST}", get_asset),
     _route("GET", "/api/stock", get_stock),
+    _route("GET", "/api/fonts", list_fonts),
+    _route("GET", "/api/fonts/(?P<face>[0-9a-f]{20})\\.(?P<ext>woff2|woff|ttf|otf)", get_font),
     _route("GET", "/api/history", get_history),
     _route("GET", "/api/queue", get_queue),
     _route("POST", "/api/queue", add_to_queue, max_body=MAX_QUEUE_BODY_BYTES),
     _route("DELETE", "/api/queue", clear_queue),
+    _route(
+        "PUT", "/api/queue/(?P<item>[^/]+)", replace_queue_item, max_body=MAX_TEMPLATE_BYTES * 2
+    ),
     _route("DELETE", "/api/queue/(?P<item>[^/]+)", remove_from_queue),
 ]
 

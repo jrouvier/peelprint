@@ -28,7 +28,8 @@ function slugify(name) {
 }
 
 const INSTRUCTIONS = `PeelPrint designs and prints labels on thermal label printers.
-Before designing or editing a template, call get_format_guide once: it explains units (millimetres, origin top-left), every object type and field, fonts, barcode symbologies and {{variables}}.
+Before designing or editing a template, call get_format_guide once: it explains units (millimetres, origin top-left), every object type and field, fonts, icons, barcode symbologies and {{variables}}.
+For a pictogram (warning sign, arrow, recycling, food, tools, devices...) use an icon object: call search_icons for a name and write { "type": "icon", "icon": "mdi:<name>" }; the outline (its path) is filled in for you.
 Typical flow: list_printers (label sizes, printable margins) -> write or fetch a template (list_templates, get_template) -> preview_label and look at the image; fix every issue and warning -> save_template -> queue_labels with values for the variables.
 Labels are queued for a person to print from the PeelPrint web app (or with print_queue when printing is enabled). Hard issues (barcode data a symbology cannot encode, missing images, a label size the printer does not have) are refused; the reply says why.`;
 
@@ -93,6 +94,23 @@ export async function createServer({ client, allowPrint = false }) {
     return errors;
   }
 
+  /**
+   * The template with the outline of every icon object that names a library
+   * icon but has no `path` filled in, so a model never copies path data.
+   */
+  async function withIconPaths(template) {
+    const objects = Array.isArray(template?.objects) ? template.objects : [];
+    if (!objects.some((o) => o?.type === 'icon' && !(typeof o.path === 'string' && o.path !== ''))) return template;
+    const library = await core.iconLibrary();
+    const { template: filled, unknown } = core.icons.fillIconPaths(template, library);
+    if (unknown.length) {
+      throw new ToolError(`No icon named ${unknown.map((n) => JSON.stringify(n)).join(', ')}. Call search_icons to find one; write its name as "icon": "${library.set}:<name>".`, {
+        suggestions: Object.fromEntries(unknown.filter(Boolean).map((n) => [n, core.icons.searchIcons(library, n, { limit: 8 }).map((i) => `${library.set}:${i.name}`)])),
+      });
+    }
+    return filled;
+  }
+
   function requireValid(template) {
     const errors = checkTemplate(template);
     if (errors.length) {
@@ -114,8 +132,9 @@ export async function createServer({ client, allowPrint = false }) {
       }
     }
     if (!template) throw new ToolError('Give a template slug or an inline template.');
-    requireValid(template);
-    return { template, slug: null, etag: null };
+    const filled = await withIconPaths(template);
+    requireValid(filled);
+    return { template: filled, slug: null, etag: null };
   }
 
   const issueText = (list) => list.map((i) => ({ code: i.code, message: i.message }));
@@ -160,7 +179,36 @@ export async function createServer({ client, allowPrint = false }) {
     description: 'Read this before designing or editing a template: units, coordinates, every object type and field, fonts, barcode symbologies, variables, and a worked example.',
     inputSchema: z.object({}),
     annotations: { readOnlyHint: true },
-  }, async () => ok(text(formatGuide(model))));
+  }, async () => {
+    await assets.fonts.sync(core);
+    return ok(text(formatGuide(model)));
+  });
+
+  tool('search_icons', {
+    title: 'Search the icon library',
+    description: 'Find pictograms for icon objects in the bundled Material Design Icons library (about 7,000: warnings, arrows, food, tools, devices, weather, transport...). Every word of the query must occur in an icon\'s name, aliases or category. Returns names to use as { "type": "icon", "icon": "mdi:<name>" }. Many icons have variants: "-outline" (thin lines), "-circle", "-box", "-off".',
+    inputSchema: z.object({
+      query: z.string().optional().describe('Words to look for, e.g. "alert", "arrow left", "recycle". Omit to list a category.'),
+      category: z.string().optional().describe('Only icons of this category (see `categories` in a reply).'),
+      limit: z.number().int().min(1).max(200).optional().describe('Most names to return. Default 40.'),
+    }),
+    annotations: { readOnlyHint: true },
+  }, async ({ query = '', category, limit = 40 }) => {
+    const library = await core.iconLibrary();
+    let tag = null;
+    if (category) {
+      tag = library.tags.findIndex((t) => t.toLowerCase() === category.toLowerCase());
+      if (tag < 0) throw new ToolError(`No category "${category}".`, { categories: library.tags });
+    }
+    const all = core.icons.searchIcons(library, query, { tag });
+    const out = {
+      library: `${library.title} ${library.version}`,
+      total: all.length,
+      icons: all.slice(0, limit).map((i) => `${library.set}:${i.name}`),
+    };
+    if (all.length === 0 || (!query && !category)) out.categories = library.tags;
+    return json(out);
+  });
 
   tool('list_printers', {
     title: 'List printers and label sizes',
@@ -265,7 +313,8 @@ export async function createServer({ client, allowPrint = false }) {
       etag: z.string().optional().describe('The etag from get_template; required to update an existing template.'),
     }),
     annotations: { destructiveHint: false },
-  }, async ({ template, slug, etag }) => {
+  }, async ({ template: given, slug, etag }) => {
+    const template = await withIconPaths(given);
     requireValid(template);
     let saved;
     if (etag) {

@@ -73,6 +73,7 @@ def test_list_printers(client, fake):
         "default_media": "dymo-30252",
         "options": {"DymoPrintDensity": "Normal", "DymoHalftoning": "NLL"},
         "media_mode": "keyword",
+        "favorite_media": [],
     }
     # default_media is a stock id in the config; it resolves to the printer's keyword.
     assert dymo["resolved"] == {
@@ -534,6 +535,7 @@ def test_settings_roundtrip_and_persistence(client, server, start_server, base_c
         "default_media": ADDRESS,
         "options": {"DymoPrintQuality": "Graphics"},  # replaces the table from the config
         "media_mode": "media-col",
+        "favorite_media": [],
     }
     assert reply.json == expected
     assert client.get("/api/printers/dymo/settings").json == expected
@@ -555,10 +557,26 @@ def test_settings_roundtrip_and_persistence(client, server, start_server, base_c
     assert reverted["format"] == "auto" and reverted["default_media"] == "dymo-30252"
 
 
+def test_favorite_media_are_stored_per_printer(client):
+    saved = client.put(
+        "/api/printers/dymo/settings", {"favorite_media": ["dymo-30252", ADDRESS, "dymo-30252"]}
+    ).json
+    assert saved["favorite_media"] == ["dymo-30252", ADDRESS]
+    listed = client.get("/api/printers").json["printers"][0]["settings"]["favorite_media"]
+    assert listed == ["dymo-30252", ADDRESS]
+    assert client.put("/api/printers/dymo/settings", {"favorite_media": []}).json[
+        "favorite_media"
+    ] == []
+    assert client.put("/api/printers/dymo/settings", {"favorite_media": None}).json[
+        "favorite_media"
+    ] == []
+
+
 @pytest.mark.parametrize(
     "patch",
     [{"feed_rotation": 45}, {"format": "ps"}, {"options": {"media": "a4"}}, {"uri": "ipp://x/"},
-     {"media_mode": "auto"}, {"default_media": 12}],
+     {"media_mode": "auto"}, {"default_media": 12}, {"favorite_media": "dymo-30252"},
+     {"favorite_media": [""]}, {"favorite_media": [3]}, {"favorite_media": ["x"] * 65}],
 )
 def test_settings_validation(client, server, patch):
     reply = client.put("/api/printers/dymo/settings", patch)
@@ -702,7 +720,7 @@ def test_template_slug_validation_over_http(client, server, slug: str):
     assert reply.status in (400, 404, 422)
     assert list(server.app.store.templates_dir.iterdir()) == []
     data_dir = server.app.store.data_dir
-    assert sorted(p.name for p in data_dir.iterdir()) == ["assets", "templates"]
+    assert sorted(p.name for p in data_dir.iterdir()) == ["assets", "fonts", "templates"]
 
 
 def test_invalid_slug_is_reported_as_invalid(client):

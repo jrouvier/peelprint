@@ -83,6 +83,8 @@ export const api = {
     raw: { type: file.type || 'application/octet-stream', body: file },
   }),
   stock: () => request('GET', '/api/stock').then((d) => d.stock),
+  /** Fonts added on this server: { families, problems }. */
+  fonts: () => request('GET', '/api/fonts'),
   history: (limit = 50) => request('GET', `/api/history?limit=${limit}`).then((d) => d.history),
   /**
    * The shared print queue. With the ETag of the last answer, resolves to
@@ -97,6 +99,7 @@ export const api = {
     return { ...data, etag: res.headers.get('ETag') };
   },
   addToQueue: (items) => request('POST', '/api/queue', { items }),
+  replaceQueueItem: (id, item) => request('PUT', `/api/queue/${enc(id)}`, { item }),
   removeFromQueue: (id) => request('DELETE', `/api/queue/${enc(id)}`),
   clearQueue: () => request('DELETE', '/api/queue'),
 };

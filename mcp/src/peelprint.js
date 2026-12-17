@@ -86,6 +86,13 @@ export class PeelPrintClient {
     const res = await this.request('GET', `/api/assets/${enc(hash)}`, { raw: true });
     return Buffer.from(await res.arrayBuffer());
   }
+  /** Fonts installed on the server: { families, problems }. */
+  fonts() { return this.get('/api/fonts'); }
+  /** The bytes of one installed font, by the URL path /api/fonts lists. */
+  async fontFile(path) {
+    const res = await this.request('GET', path, { raw: true });
+    return Buffer.from(await res.arrayBuffer());
+  }
   queue() { return this.get('/api/queue'); }
   addToQueue(items) { return this.request('POST', '/api/queue', { body: { items } }).then((r) => r.data); }
   removeFromQueue(id) { return this.request('DELETE', `/api/queue/${enc(id)}`).then((r) => r.data); }

@@ -15,9 +15,21 @@ import { FONTS, resolveFace } from './model.js';
 /** URL of the stylesheet with every bundled @font-face, for <link rel="stylesheet">. */
 export const FONTS_CSS_URL = new URL('../fonts/fonts.css', import.meta.url).href;
 
-/** Absolute URL of a font file named in model.FONTS. */
+/**
+ * Absolute URL of a font file named in model.FONTS: bundled files are
+ * relative to static/fonts/, fonts added on the server are URL paths
+ * ("/api/fonts/<id>.ttf").
+ */
 export function fontFileUrl(file) {
+  if (file.startsWith('/')) return new URL(file, globalThis.location?.href ?? import.meta.url).href;
   return new URL(`../fonts/${file}`, import.meta.url).href;
+}
+
+const FORMATS = { woff2: 'woff2', woff: 'woff', ttf: 'truetype', otf: 'opentype' };
+
+/** The CSS format() hint for a font file name. */
+export function fontFormat(file) {
+  return FORMATS[/\.([a-z0-9]+)$/i.exec(file)?.[1].toLowerCase()] ?? 'woff2';
 }
 
 function cssFont(face, sizePx = 16) {
@@ -72,7 +84,7 @@ const registered = new Map(); // file -> Promise<FontFace>
 
 function registerFace(face, fontSet) {
   if (!registered.has(face.file)) {
-    const ff = new FontFace(face.family, `url("${fontFileUrl(face.file)}") format("woff2")`, {
+    const ff = new FontFace(face.family, `url("${fontFileUrl(face.file)}") format("${fontFormat(face.file)}")`, {
       weight: String(face.weight),
       style: face.italic ? 'italic' : 'normal',
       display: 'block',

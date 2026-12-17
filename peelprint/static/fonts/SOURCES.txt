@@ -3,7 +3,8 @@ PeelPrint bundled fonts - versions and origins
 
 All fonts are licensed under the SIL Open Font License 1.1; the licence text
 shipped by each project is in <family>/OFL.txt. Files are unmodified upstream
-WOFF2 files unless noted. Fetched 2026-12-15.
+WOFF2 files unless noted. Fetched 2026-12-15 (the first five) and
+2026-12-16 (the rest).
 
 inter/  Inter 4.1 (font version 4.001)
   Inter-Regular, -Italic, -Bold, -BoldItalic .woff2
@@ -42,3 +43,58 @@ archivo-black/  Archivo Black 1.101
   https://github.com/Omnibus-Type/ArchivoBlack
   OFL.txt is from https://github.com/google/fonts/tree/main/ofl/archivoblack
   (the copy in the upstream repository contains unresolved merge markers).
+
+Re-compressed below means: the upstream static TrueType files converted to
+WOFF2 with fontTools 4.69.1 (TTFont.flavor = "woff2"; glyphs, tables and names
+unchanged). "google/fonts" is https://github.com/google/fonts at commit
+99c71a05dd6b9e1224bd42d3ecef52ad91f72f65.
+
+barlow-condensed/  Barlow Condensed 1.408
+  BarlowCondensed-Regular, -Italic, -Bold, -BoldItalic .woff2
+  Re-compressed from ofl/barlowcondensed/*.ttf in google/fonts (upstream:
+  https://github.com/jpt/barlow). TTF sha256:
+    Regular    583cec5da3b84bc4dc7c9c72e2a565c94d34e431518b19d7e250b7830ad5f996
+    Italic     063615da0a64f318397de2afac330dfbfbbf4cdb562a9987cb72bfdcbd37ba7c
+    Bold       e476562ec9c1e16cf16475895b511f08c804f438cc9a9f80a44ea50a0eeb5b65
+    BoldItalic d8694f65cd70c3e5e600ead37657aab0adb5f63b275d0c1f6f4a7046de222145
+  OFL.txt is ofl/barlowcondensed/OFL.txt from google/fonts.
+
+ibm-plex-sans/  IBM Plex Sans 3.006 (npm package @ibm/plex-sans 1.3.6)
+  IBMPlexSans-Regular, -Italic, -Bold, -BoldItalic .woff2
+  From fonts/complete/woff2/ of the official release archive:
+  https://github.com/IBM/plex/releases/download/%40ibm%2Fplex-sans%401.3.6/ibm-plex-sans.zip
+  sha256 a52bd405930040a6bfdb5c8aff67f1b7205538999986e2186d8f8895ca6a5de1
+  OFL.txt is the archive's LICENSE.txt.
+
+ibm-plex-mono/  IBM Plex Mono 2.005 (npm package @ibm/plex-mono 2.5.0)
+  IBMPlexMono-Regular, -Italic, -Bold, -BoldItalic .woff2
+  From fonts/complete/woff2/ of the official release archive:
+  https://github.com/IBM/plex/releases/download/%40ibm%2Fplex-mono%402.5.0/ibm-plex-mono.zip
+  sha256 6d23f01257663d8cc49a0d64c22ced630b79e0e2a0ac08a0da86e9a38bbc481c
+  OFL.txt is the archive's LICENSE.txt.
+
+liberation-sans/  Liberation Sans 2.1.5
+  LiberationSans-Regular, -Italic, -Bold, -BoldItalic .woff2
+  Re-compressed from the official TrueType release archive:
+  https://github.com/liberationfonts/liberation-fonts/files/7261482/liberation-fonts-ttf-2.1.5.tar.gz
+  sha256 7191c669bf38899f73a2094ed00f7b800553364f90e2637010a69c0e268f25d0
+  OFL.txt is the archive's LICENSE.
+
+b612/  B612 1.008
+  B612-Regular, -Italic, -Bold, -BoldItalic .woff2
+  Re-compressed from ofl/b612/*.ttf in google/fonts (upstream:
+  https://github.com/polarsys/b612). TTF sha256:
+    Regular    139dce659100a83bf95b48474696e448bee95631ef84fd3d0437ced2bf33cf73
+    Italic     57fd8a0d3c8baf066f21c0a3034af277887a0b17b8c18cbbcc1c642640dd149f
+    Bold       91749541ac7b2c328b58832b7e2c4df809d7e2ba38d62a3a5aa3f8e38b271814
+    BoldItalic 5911fe0ae69264fb74b2956fc66c616580cd392b47f29335fa68ce5db47a4d2f
+  OFL.txt is ofl/b612/OFL.txt from google/fonts.
+
+b612-mono/  B612 Mono 1.008
+  B612Mono-Regular, -Italic, -Bold, -BoldItalic .woff2
+  Re-compressed from ofl/b612mono/*.ttf in google/fonts. TTF sha256:
+    Regular    b98cb96cc8a6206dae08c063d60902df7e6d40f86139ebdb97256704253c9c69
+    Italic     d58fa807e69d18159a40d5790d25772239df20167b50a0f840e9feb253002c9c
+    Bold       b467b1d19fdabed42be51d87e38c86645ceeff2f828f294775188d00d1fd68ca
+    BoldItalic 91a6a8535fc61354a2c59a64ea205a4f6957c2e09ac4ff91a1fc61d346c004e1
+  OFL.txt is ofl/b612mono/OFL.txt from google/fonts.

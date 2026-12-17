@@ -191,8 +191,9 @@ Run `pytest`; the catalog tests check the file.
 
 - Keep changes focused, and add or update tests with them.
 - `pytest`, `ruff check .` and `node --test 'tests-js/*.test.mjs'` must pass.
-- If you change behaviour that the README documents (config keys, endpoints,
-  the template format), update the README in the same pull request.
+- If you change behaviour that the README or a page in `docs/` documents
+  (config keys, endpoints, the template format), update it in the same pull
+  request.
 - If you touch printing, rendering or IPP code, say which parts of the hardware
   checklist below you ran, and on which printer.
 
@@ -206,7 +207,7 @@ pull request or release notes.
 The first two items need only the API. The rest need the editor UI.
 
 1. **Calibration.** Print the calibration label and check that the
-   `feed_rotation` it implies is the one that is set (the README explains how
+   `feed_rotation` it implies is the one that is set (`docs/printers.md` explains how
    to read the arrow):
 
    ```sh

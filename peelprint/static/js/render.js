@@ -17,6 +17,8 @@
 //   rect/line/      square-cornered rects and horizontal/vertical lines are
 //   ellipse         filled as whole device pixels; rounded rects, ellipses and
 //                   slanted lines go through the canvas and the same threshold
+//   icon            its outline (path data on a 24 x 24 grid) is filled on the
+//                   canvas at the size of the box, then thresholded like text
 //   image           scaled by the canvas, converted to gray, then turned to
 //                   1 bit by the object's `dither` method
 //   barcode / qr    produced by barcode.js as an exact bitmap with a whole
@@ -40,6 +42,7 @@ import { createContext, substitute } from './vars.js';
 import { alphaMask, rgbaToGray, ditherGray } from './dither.js';
 import { rotateBitmap, bitmapToRGBA } from './bitmap.js';
 import { renderBarcode } from './barcode.js';
+import { ICON_GRID, MIN_ICON_PX, iconSteps, tracePath } from './icons.js';
 
 /** `fit: "shrink"` and `"grow"` never go below this size. */
 export const MIN_FIT_SIZE_PT = 4;
@@ -450,6 +453,34 @@ function drawEllipse(env, obj) {
   return { strokePx: sw };
 }
 
+// An icon keeps its square shape: it is drawn as large as fits the box,
+// centred, and `rotate` turns it inside the box.
+function drawIcon(env, obj) {
+  const { ctx, out } = env;
+  const box = pixelBox(obj, env.scale);
+  const steps = iconSteps(obj.path);
+  const { lw, lh } = localSize(box, obj.rotate);
+  const sizePx = Math.min(lw, lh);
+  const k = sizePx / ICON_GRID;
+  const info = { sizePx };
+  const region = clampRect({ x: box.x0, y: box.y0, w: box.w, h: box.h }, out.width, out.height);
+  if (!region) return info;
+  const rgba = drawToRegion(ctx, region, (c) => {
+    setLocalTransform(c, box, obj.rotate);
+    c.beginPath();
+    tracePath(c, steps, k, (lw - sizePx) / 2, (lh - sizePx) / 2);
+    c.fill();
+  });
+  const mask = alphaMask(rgba, region.w, region.h);
+  if (obj.invert) {
+    fillRect(out, box.x0, box.y0, box.w, box.h, 1);
+    paintMask(out, mask, region.x, region.y, region.w, region.h, 0);
+  } else {
+    paintMask(out, mask, region.x, region.y, region.w, region.h, 1);
+  }
+  return info;
+}
+
 // A line is centred on the segment from (x, y) to (x2, y2), with butt ends.
 function drawLine(env, obj) {
   const { ctx, out, scale } = env;
@@ -669,10 +700,10 @@ export function clipToShape(bitmap, shape, cornerRadiusPx = 0) {
  *   warnings:   [{ code, objectId, message, key? }] with codes
  *               undefined-variable, text-overflow, font-substituted,
  *               barcode-error, barcode-too-small, barcode-unverified,
- *               image-missing, unknown-object-type, object-error
+ *               image-missing, icon-too-small, unknown-object-type, object-error
  *   objects:    [{ id, type, box: { x, y, w, h } (device px footprint), text?,
  *               fontSizePt?, lines?, fits?, moduleWidthPx?, modulesWide?,
- *               symbolPx?, strokePx? }] one per object drawn
+ *               symbolPx?, strokePx?, sizePx? }] one per object drawn
  * }
  */
 export function renderDetailed(template, vars = {}, opts = {}) {
@@ -746,6 +777,11 @@ export function renderDetailed(template, vars = {}, opts = {}) {
           break;
         }
         case 'image': info = drawImage(env, obj); break;
+        case 'icon': {
+          info = drawIcon(env, obj);
+          if (info.sizePx < MIN_ICON_PX) env.warn('icon-too-small', obj, `Icon is only ${info.sizePx} dots across; fine lines may break up or vanish`);
+          break;
+        }
         case 'rect': info = drawRect(env, obj); break;
         case 'ellipse': info = drawEllipse(env, obj); break;
         case 'line': info = drawLine(env, obj); break;

@@ -22,6 +22,7 @@ const OBJECT_NOTES = {
   barcode: 'A 1D or stacked barcode, drawn at whole device pixels per module so it scans. Linear symbologies stretch their bars to the box height; `show_text` prints the human-readable digits under linear codes. Stacked and matrix codes keep their own aspect inside the box. Data that the symbology cannot encode (wrong length, check digit, characters) is a hard error and the label will not print.',
   qr: 'A QR code of `data` with error correction `ecc` (L, M, Q, H). Square modules, centred in the box; make the box square.',
   image: 'A picture uploaded to PeelPrint, referenced by `asset` (the 64-character SHA-256 of the upload). Dithered to 1 bit. This MCP server cannot upload images; only reuse asset hashes from existing templates.',
+  icon: 'A pictogram from the bundled Material Design Icons library, filled black. Find a name with `search_icons` and write `"icon": "mdi:<name>"`; **leave `path` out** and this server fills in the outline (`path` is SVG path data on a 24 × 24 grid, and is what actually draws: templates you read back have it). The icon keeps its square shape, as large as fits the box and centred, so make the box square. `invert` draws it white on a black box. Icons smaller than about 1.5 mm at 300 dpi lose their fine lines; prefer the solid variant over `-outline` for small sizes.',
   rect: 'A box. `stroke_mm` is the outline width; `fill: true` fills it black; `radius_mm` rounds the corners.',
   ellipse: 'An ellipse inside the box. `stroke_mm` outline, `fill` black fill.',
   line: 'A straight line from (x, y) to (x2, y2), `stroke_mm` thick. It has no w/h.',
@@ -74,7 +75,7 @@ export function formatGuide(model) {
     }
     push('');
   }
-  push('## Fonts', '', 'Only these bundled fonts exist (`font` must be one of the family names). Any other family is drawn with Inter and reported as a substitution. A weight or italic the family lacks is matched to the nearest face (also reported).', '');
+  push('## Fonts', '', 'Only these fonts exist (`font` must be one of the family names): the ones bundled with PeelPrint, plus any marked "Added on this server". Any other family is drawn with Inter and reported as a substitution. A weight or italic the family lacks is matched to the nearest face (also reported).', '');
   for (const f of model.FONTS) {
     const faces = f.faces.map((face) => `${face.weight}${face.italic ? ' italic' : ''}`).join(', ');
     push(`- **${f.family}** (${f.use}): ${faces}`);
@@ -123,5 +124,6 @@ export const EXAMPLE = {
     { id: 'o2', type: 'text', x: 3, y: 17, w: 40, h: 8, text: 'Packed {{date}}', font: 'Atkinson Hyperlegible', size_pt: 10, valign: 'middle' },
     { id: 'o3', type: 'barcode', x: 46, y: 17, w: 34, h: 8, symbology: 'code128', data: 'PJ-{{n:04}}' },
     { id: 'o4', type: 'line', x: 3, y: 16, x2: 80, y2: 16, stroke_mm: 0.3 },
+    { id: 'o5', type: 'icon', x: 71, y: 3, w: 10, h: 10, icon: 'mdi:silverware-fork-knife' },
   ],
 };

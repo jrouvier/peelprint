@@ -363,7 +363,7 @@ export function openPrinterSettings(app, printerId) {
 export function openShortcuts() {
   const mod = isMac ? '⌘' : 'Ctrl';
   const rows = [
-    ['Insert', [['T', 'Text'], ['B', 'Barcode'], ['Q', 'QR code'], ['I', 'Image'], ['R', 'Box'], ['L', 'Line'], ['E', 'Ellipse']]],
+    ['Insert', [['T', 'Text'], ['B', 'Barcode'], ['Q', 'QR code'], ['I', 'Image'], ['C', 'Icon'], ['R', 'Box'], ['L', 'Line'], ['E', 'Ellipse']]],
     ['Edit', [
       ['Arrows', 'Nudge 0.25 mm'], ['Shift Arrows', 'Nudge 2.5 mm'], ['Delete', 'Delete'], [`${mod} D`, 'Duplicate'],
       [`${mod} C / X / V`, 'Copy, cut, paste (also between templates)'], [`${mod} A`, 'Select everything'],

@@ -11,24 +11,66 @@ const SOURCE_TEXT = { ui: 'from the editor', mcp: 'from an AI assistant (MCP)', 
 const thumbs = new Map();
 const MAX_THUMBS = 60;
 
-function thumbnail(app, item) {
-  const canvas = h('canvas.queue-thumb', { role: 'img', 'aria-label': `Preview of ${item.name}` });
-  const draw = (bitmap) => {
-    canvas.width = bitmap.width;
-    canvas.height = bitmap.height;
-    const ctx = canvas.getContext('2d');
-    const img = ctx.createImageData(bitmap.width, bitmap.height);
-    bitmapToRGBA(bitmap, img.data);
-    ctx.putImageData(img, 0, 0);
-  };
+function draw(canvas, bitmap) {
+  canvas.width = bitmap.width;
+  canvas.height = bitmap.height;
+  const ctx = canvas.getContext('2d');
+  const img = ctx.createImageData(bitmap.width, bitmap.height);
+  bitmapToRGBA(bitmap, img.data);
+  ctx.putImageData(img, 0, 0);
+}
+
+/** The item's label as it prints on the selected printer: a promise of its bitmap, or of null. */
+function labelBitmap(app, item) {
   if (!thumbs.has(item.id)) {
     if (thumbs.size > 400) thumbs.clear();
     const geo = computeGeometry(item.template, app.printer);
     const sized = geo.media ? geo : { ...geo, widthPx: null, heightPx: null };
     thumbs.set(item.id, app.renderLabel(item.template, item.vars ?? {}, item.n ?? 1, sized).then((r) => r.bitmap).catch(() => null));
   }
-  thumbs.get(item.id).then((bitmap) => { if (bitmap) draw(bitmap); });
-  return canvas;
+  return thumbs.get(item.id);
+}
+
+/** A thumbnail that opens the full-size preview; past MAX_THUMBS it renders only when clicked. */
+function thumbnail(app, item, render) {
+  const canvas = h('canvas.queue-thumb', { 'aria-hidden': 'true' });
+  if (render) labelBitmap(app, item).then((bitmap) => { if (bitmap) draw(canvas, bitmap); });
+  return h('button.queue-thumb-btn', {
+    type: 'button', 'aria-label': `Show ${item.name} full size`, title: 'Show full size',
+    onclick: () => openPreview(app, item),
+  }, canvas);
+}
+
+/** The queued label large enough to read, as the printer will burn it. */
+async function openPreview(app, item) {
+  const canvas = h('canvas.queue-preview', { role: 'img', 'aria-label': `${item.name} as it will print` });
+  const vars = summariseVars(item.n > 1 ? { ...item.vars, n: item.n } : item.vars);
+  const media = item.template?.media;
+  const meta = h('p.queue-preview-meta');
+  const dlg = openDialog({ title: item.name, body: [canvas, meta], className: 'dialog-preview' });
+  const bitmap = await labelBitmap(app, item);
+  if (!bitmap) {
+    canvas.replaceWith(h('p.form-error', 'This label cannot be rendered.'));
+    return;
+  }
+  draw(canvas, bitmap);
+  // Fit the window; small labels are enlarged in whole steps so every dot stays square.
+  const fit = () => {
+    const room = Math.min((window.innerWidth - 80) / bitmap.width, (window.innerHeight - 200) / bitmap.height);
+    const scale = room >= 1 ? Math.min(4, Math.floor(room)) : Math.max(room, 0.05);
+    canvas.style.width = `${Math.round(bitmap.width * scale)}px`;
+    canvas.style.height = `${Math.round(bitmap.height * scale)}px`;
+  };
+  fit();
+  window.addEventListener('resize', fit);
+  dlg.closed.then(() => window.removeEventListener('resize', fit));
+  const geo = computeGeometry(item.template, app.printer);
+  meta.textContent = [
+    vars,
+    item.copies > 1 ? `${item.copies} copies` : null,
+    media ? fmtSize(media.width_mm, media.height_mm) : null,
+    `${bitmap.width} × ${bitmap.height} dots${geo.dpi ? ` at ${geo.dpi} dpi` : ''}`,
+  ].filter(Boolean).join(' · ');
 }
 
 const JOB_STATE = {
@@ -158,17 +200,25 @@ export function openActivity(app, initialTab = 'jobs') {
     items.forEach((item, i) => {
       const vars = summariseVars(item.n > 1 ? { ...item.vars, n: item.n } : item.vars);
       const media = item.template?.media;
+      const edit = h('button.btn.small', {
+        type: 'button', disabled: running, 'aria-label': `Edit ${item.name}`,
+        title: 'Open this label in the editor to change it, then put it back in the queue',
+        onclick: async () => {
+          dlg.close();
+          await app.editQueueItem(item);
+        },
+      }, 'Edit');
       const remove = h('button.btn.small', {
         type: 'button', disabled: running, dataset: { queue: item.id }, 'aria-label': `Remove ${item.name} from the queue`,
         onclick: () => app.removeFromQueue(item.id),
       }, 'Remove');
       list.append(h('li.job.queue-item',
-        i < MAX_THUMBS ? thumbnail(app, item) : h('span.queue-thumb'),
+        thumbnail(app, item, i < MAX_THUMBS),
         h('div.job-main',
           h('span.job-name', item.name, item.copies > 1 ? h('span.job-copies', ` ×${item.copies}`) : null),
           vars ? h('span.job-vars', vars) : null,
           h('span.job-meta', [timeAgo(item.added), SOURCE_TEXT[item.source] ?? `from ${item.source}`, media ? fmtSize(media.width_mm, media.height_mm) : null].filter(Boolean).join(', '))),
-        remove));
+        h('div.queue-actions', edit, remove)));
     });
     queuePane.append(list);
     if (focusId) queuePane.querySelector(`[data-queue="${CSS.escape(focusId)}"]`)?.focus();

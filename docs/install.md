@@ -1,0 +1,93 @@
+# Installing PeelPrint
+
+You need Python 3.11 or newer and a printer reachable over IPP, which usually
+means a CUPS queue. The examples use `cups-host` for the machine that runs
+CUPS; use `localhost` if that is the same machine.
+
+## 1. pipx, on the same host as CUPS
+
+PeelPrint is not published to PyPI yet, so install it from a checkout or a git
+URL:
+
+```sh
+# from a checkout
+git clone <repository URL> peelprint
+pipx install ./peelprint
+
+# or straight from git
+pipx install "git+<repository URL>"
+```
+
+Once it is published this will be `pipx install peelprint`.
+
+Then find your printer and write a config file:
+
+```sh
+peelprint discover                 # asks CUPS on localhost:631
+peelprint discover cups-host       # or another CUPS server
+```
+
+`discover` prints one `[[printer]]` block per queue, ready to paste. Put it in
+`~/.local/share/peelprint/config.toml` (see [Configuration](configuration.md) for
+the other places PeelPrint looks):
+
+```toml
+[[printer]]
+id = "dymo"
+name = "DYMO LabelWriter 450 Turbo"
+uri = "ipp://localhost:631/printers/DYMO_LW450T"
+```
+
+Start the server:
+
+```sh
+peelprint serve
+```
+
+It listens on `0.0.0.0:8080` by default. Check it with
+`curl http://localhost:8080/healthz`, then
+[calibrate the feed direction](printers.md#calibration).
+
+To run it as a service, see `contrib/peelprint.service`.
+
+## 2. Docker
+
+The container needs neither CUPS nor USB access. It reaches the printer over
+IPP on another host.
+
+```sh
+docker build -f contrib/Dockerfile -t peelprint .
+docker run -d --name peelprint -p 8080:8080 \
+  -v peelprint-data:/data \
+  -v "$PWD/config.toml:/etc/peelprint/config.toml:ro" \
+  peelprint
+```
+
+The image runs as a non-root user (uid 10001) and keeps its state in the
+`/data` volume. The config file must exist before you start the container and
+must be readable by that user (mode 0644). In it, point `uri` at the CUPS host
+by name or address. `localhost` inside the container is the container itself.
+
+If you bind-mount a host directory on `/data` instead of using a named volume,
+make it writable by uid 10001.
+
+`contrib/docker-compose.yml` does the same with Compose, and includes an
+optional, untested example of a CUPS container.
+
+## 3. Proxmox LXC with a USB label printer
+
+This is the reference deployment: an unprivileged Debian 13 container that runs
+CUPS and PeelPrint, with the printer's kernel `usblp` device passed in from the
+Proxmox host. The full recipe is in
+[`contrib/proxmox-lxc.md`](../contrib/proxmox-lxc.md).
+
+## 4. Raspberry Pi
+
+Follow recipe 1. Raspberry Pi OS based on Debian 12 or newer has a new enough
+Python (3.11+). Install CUPS and the printer's driver first, add the printer to
+CUPS in the usual way, then run `peelprint discover`.
+
+A note on `usblp`: the `/dev/usb/lp0` passthrough described in the Proxmox
+recipe exists to get a USB printer into an unprivileged container. On a Pi
+that runs CUPS directly on the host you should not need it. (This paragraph is
+an inference from the design, and PeelPrint has not been tested on a Pi.)

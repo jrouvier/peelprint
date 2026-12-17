@@ -60,6 +60,33 @@ def test_add_list_remove_and_clear(client):
     assert client.get("/api/queue").json["count"] == 0
 
 
+def test_replace_keeps_the_place_with_a_new_id(client):
+    created = client.post("/api/queue", {"items": [item(), item(), item()]}).json["items"]
+    old = created[1]
+    edited = {**TEMPLATE, "name": "Edited"}
+    reply = client.put(
+        f"/api/queue/{old['id']}",
+        {"item": item(template=edited, vars={"item": "Beans"}, copies=3, source="ui")},
+    )
+    assert reply.status == 200, reply.body
+    new = reply.json["item"]
+    assert reply.json["replaced"] == old["id"] and reply.json["count"] == 3
+    assert new["id"] != old["id"] and new["added"] == old["added"]
+    assert new["name"] == "Edited" and new["vars"] == {"item": "Beans"} and new["copies"] == 3
+    listed = client.get("/api/queue").json["items"]
+    assert [i["id"] for i in listed] == [created[0]["id"], new["id"], created[2]["id"]]
+
+    # The old id is gone: replacing it again, or replacing a removed item, is a 404.
+    gone = client.put(f"/api/queue/{old['id']}", {"item": item()})
+    assert gone.status == 404 and gone.json["code"] == "queue_item_not_found"
+    assert client.put("/api/queue/nonsense", {"item": item()}).status == 404
+    # Validated like an added item.
+    bad = client.put(f"/api/queue/{new['id']}", {"item": item(copies=0)})
+    assert bad.status == 422 and "item.copies must be between 1" in bad.json["error"]
+    assert client.put(f"/api/queue/{new['id']}", {}).status == 422
+    assert client.get("/api/queue").json["count"] == 3
+
+
 @pytest.mark.parametrize(
     ("body", "fragment"),
     [

@@ -77,7 +77,11 @@ ASSET_TYPES = {
     "svg": "image/svg+xml",
 }
 
-OBJECT_TYPES = ("text", "barcode", "qr", "image", "rect", "line", "ellipse")
+OBJECT_TYPES = ("text", "barcode", "qr", "image", "icon", "rect", "line", "ellipse")
+
+#: Longest path data of an icon object, and the characters SVG path data is made of.
+MAX_ICON_PATH = 20_000
+_ICON_PATH_RE = re.compile(r"[MLHVCSQTAZmlhvcsqtaz0-9eE.,+\-\s]+")
 
 #: How much of an upload is examined to decide whether it is an SVG document.
 _SVG_SNIFF_BYTES = 65_536
@@ -372,6 +376,11 @@ def _check_object(obj: Any, index: int, seen_ids: set[str]) -> None:
         check.string("dither", max_length=40)
         check.number("threshold", minimum=0, maximum=255)
         check.string("fit", max_length=20)
+    elif kind == "icon":
+        check.string("icon", max_length=100)
+        check.string("path", required=True, max_length=MAX_ICON_PATH)
+        if not _ICON_PATH_RE.fullmatch(obj["path"]) or obj["path"].lstrip()[:1] not in ("M", "m"):
+            check.fail("path", "must be SVG path data (the outline of the icon)")
     else:  # rect, line, ellipse
         check.number("stroke_mm", minimum=0, maximum=1000)
         check.boolean("fill")
@@ -871,6 +880,28 @@ class Store:
                 )
             self._write_queue(combined)
             return created, len(combined)
+
+    def replace_queue_item(self, item_id: str, item: dict) -> tuple[dict, int] | None:
+        """Put a validated item in place of a queued one, keeping its position.
+
+        The replacement gets a new ``id`` (an item never changes once queued,
+        so clients may cache by id) and keeps the original ``added`` time.
+        Returns ``(stored item, queue length)``, or None when ``item_id`` is
+        not (or no longer) queued.  Raises :class:`QueueFull` past the size limit.
+        """
+        with self._lock:
+            items, _ = self._read_queue()
+            index = next((i for i, it in enumerate(items) if it.get("id") == item_id), None)
+            if index is None:
+                return None
+            stored = {"id": uuid.uuid4().hex, "added": items[index].get("added"), **item}
+            combined = [*items[:index], stored, *items[index + 1 :]]
+            if len(strict_dumps(combined)) > MAX_QUEUE_BYTES:
+                raise QueueFull(
+                    f"the queue may hold at most {MAX_QUEUE_BYTES // (1024 * 1024)} MB of templates"
+                )
+            self._write_queue(combined)
+            return stored, len(combined)
 
     def get_queue_item(self, item_id: str) -> dict | None:
         with self._lock:

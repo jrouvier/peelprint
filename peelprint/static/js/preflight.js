@@ -11,7 +11,7 @@ export const HARD_CODES = new Set(['barcode-error', 'image-missing', 'object-err
 /** Problems the user may knowingly print through. */
 export const SOFT_CODES = new Set(['barcode-too-small', 'font-substituted']);
 
-export const TYPE_NAMES = { text: 'Text', barcode: 'Barcode', qr: 'QR code', image: 'Image', rect: 'Box', line: 'Line', ellipse: 'Ellipse' };
+export const TYPE_NAMES = { text: 'Text', barcode: 'Barcode', qr: 'QR code', image: 'Image', icon: 'Icon', rect: 'Box', line: 'Line', ellipse: 'Ellipse' };
 
 /**
  * The blocking and "print anyway" problems of one rendered label, as

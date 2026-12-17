@@ -730,6 +730,12 @@ class PeelPrintServer(ThreadingHTTPServer):
 def build_app(config: Config) -> api.App:
     """Create the store, catalog, registry and rate limiter for a configuration."""
     store = Store(config.data_dir, config.history_limit)
+    if config.fonts_dir is None:
+        # Created empty so there is an obvious place to drop fonts (docs/fonts.md).
+        try:
+            api.fonts_dir(config).mkdir(exist_ok=True)
+        except OSError as exc:
+            log.warning("could not create the fonts folder: %s", exc)
     catalog = Catalog.load()
     registry = PrinterRegistry(config, store, catalog)
     limiter = RateLimiter(config.print_rate_limit)

@@ -87,7 +87,7 @@ test('newObject: every type is valid, explicit, centred, uniquely named', () => 
     assert.ok(Math.abs(b.x + b.w / 2 - 88.9 / 2) < 0.01, `${type} centred horizontally`);
     assert.ok(Math.abs(b.y + b.h / 2 - 28.6 / 2) < 0.01, `${type} centred vertically`);
   }
-  assert.deepEqual(t.objects.map((o) => o.id), ['o1', 'o2', 'o3', 'o4', 'o5', 'o6', 'o7']);
+  assert.deepEqual(t.objects.map((o) => o.id), ['o1', 'o2', 'o3', 'o4', 'o5', 'o6', 'o7', 'o8']);
   const r = validateTemplate(t);
   assert.deepEqual(r.errors, []);
   assert.equal(r.readOnly, false);
@@ -291,7 +291,10 @@ test('validation does not mutate its input', () => {
 });
 
 test('fonts: bundled families and face matching', () => {
-  assert.deepEqual(FONT_FAMILIES, ['Inter', 'Atkinson Hyperlegible', 'Roboto Condensed', 'JetBrains Mono', 'Archivo Black']);
+  assert.deepEqual(FONT_FAMILIES, [
+    'Inter', 'Atkinson Hyperlegible', 'Roboto Condensed', 'JetBrains Mono', 'Archivo Black',
+    'Barlow Condensed', 'IBM Plex Sans', 'IBM Plex Mono', 'Liberation Sans', 'B612', 'B612 Mono',
+  ]);
   assert.deepEqual(resolveFace('Inter', 700, true), {
     family: 'Inter', weight: 700, italic: true, file: 'inter/Inter-BoldItalic.woff2', exact: true, known: true,
   });

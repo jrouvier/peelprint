@@ -186,17 +186,18 @@ curl -X POST -H 'Content-Type: application/json' -d '{}' \
   http://labels.example.lan:8080/api/printers/dymo-lw450t/calibrate
 ```
 
-A label with a large arrow should come out. The README's "Calibration" section
-explains how to turn the arrow's direction into the `feed_rotation` setting,
-and "Print format" explains the pixel-pattern print that tells you whether to
-use PDF or PWG raster.
+A label with a large arrow should come out.
+[Printer setup](../docs/printers.md) explains how to turn the arrow's
+direction into the `feed_rotation` setting, and its "Print format" section
+explains the pixel-pattern print that tells you whether to use PDF or PWG
+raster.
 
 ## Notes
 
 - **Security.** PeelPrint has no login by default, and
   `cupsctl --remote-any` lets any host that can reach the container print
-  through CUPS too. Keep the container on a trusted LAN. See the README's
-  "Security" section before exposing it any further.
+  through CUPS too. Keep the container on a trusted LAN. See
+  [Security](../docs/security.md) before exposing it any further.
 - **Unplugging.** After the printer is unplugged and plugged back in, the
   device is `/dev/usb/lp0` with the same numbers again, and printing resumes
   without touching the container. *(inferred)* If a second USB printer is

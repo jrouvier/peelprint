@@ -22,7 +22,11 @@
 //   e2e-gradient  300 x 150 grey ramps and a radial falloff (opaque)
 //   e2e-logo      120 x 80 black arrow on a transparent ground
 
+import { readFileSync } from 'node:fs';
 import { SYMBOLOGY_CASES } from './symbologies.mjs';
+
+const ICONS = new Map(JSON.parse(readFileSync(new URL('../../peelprint/static/vendor/mdi/icons.json', import.meta.url), 'utf8')).icons.map((i) => [i[0], i[1]]));
+const icon = (id, name, x, y, w, h, extra = {}) => ({ id, type: 'icon', x, y, w, h, rotate: 0, icon: `mdi:${name}`, path: ICONS.get(name), invert: false, ...extra });
 
 /** Fixed clock for {{today}} and {{time}}: 2026-12-15 09:30 UTC. */
 export const NOW = Date.UTC(2026, 11, 15, 9, 30, 0);
@@ -235,6 +239,27 @@ fixtures.push({
       { id: `d${rot}`, type: 'barcode', x, y: 48, w: 14, h: 14, rotate: rot, symbology: 'datamatrix', data: 'turn', show_text: false },
     ];
   })),
+});
+
+// ---------------------------------------------------------------- icons ---
+
+// Solid and outline icons (lines, curves and arcs), every rotation, a box that
+// is not square, white on black, and one small enough to be warned about.
+fixtures.push({
+  id: 'icons-300',
+  dpi: 300,
+  warnings: ['icon-too-small'],
+  template: tpl('Icons', 60, 30, [
+    icon('i1', 'alert', 2, 2, 12, 12),
+    icon('i2', 'recycle', 16, 2, 12, 12),
+    icon('i3', 'silverware-fork-knife', 30, 2, 12, 12),
+    icon('i4', 'alert-circle-outline', 44, 2, 12, 12),
+    ...[0, 90, 180, 270].map((rot, i) => icon(`r${rot}`, 'arrow-up-bold', 2 + i * 8, 17, 6, 6, { rotate: rot })),
+    icon('wide', 'snowflake', 36, 16, 12, 6),
+    icon('inv', 'flash', 50, 16, 8, 12, { invert: true, rotate: 90 }),
+    icon('tiny', 'alert', 2, 26, 1.2, 1.2),
+    icon('small', 'alert-outline', 5, 25, 3, 3),
+  ]),
 });
 
 // -------------------------------------------------------- feed_rotation ---

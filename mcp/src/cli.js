@@ -125,7 +125,7 @@ const HELP = `peelprint-mcp ${VERSION}: an MCP server for PeelPrint
 
 Usage: peelprint-mcp [--url URL] [--allow-print] [--http [--host H] [--port P] [--allowed-hosts a,b]]
 
-Without --http it speaks MCP on stdin/stdout. See the README (MCP server) for
+Without --http it speaks MCP on stdin/stdout. See docs/mcp.md for
 every setting and a Claude Desktop / Claude Code configuration example.
 `;
 

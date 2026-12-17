@@ -44,6 +44,23 @@ function openMediaPicker(app, anchor) {
       options[i].el.scrollIntoView({ block: 'nearest' });
     } else search.removeAttribute('aria-activedescendant');
   };
+  const canStar = Boolean(app.printer?.capabilities);
+  const hint = h('div.media-note', 'Star the sizes you have to keep them at the top.');
+  const star = (c) => {
+    const on = app.isFavoriteMedia(c);
+    return h('button.media-star', {
+      type: 'button', 'aria-pressed': String(on), title: on ? 'Remove from your labels' : 'Keep at the top of this list',
+      'aria-label': on ? `Remove ${c.name} from your labels` : `Add ${c.name} to your labels`,
+      onclick: async (e) => {
+        e.stopPropagation();
+        const top = list.scrollTop;
+        if (await app.toggleFavoriteMedia(c)) {
+          fill();
+          list.scrollTop = top;
+        }
+      },
+    }, icon(on ? 'star-fill' : 'star', 14));
+  };
   const fill = () => {
     const q = search.value.trim().toLowerCase().replace(/[×*]/g, 'x').replace(/\s+/g, ' ');
     const match = (c) => {
@@ -65,13 +82,26 @@ function openMediaPicker(app, anchor) {
         },
         h('span.media-check', c.id === current ? icon('check', 14) : null),
         h('span.media-name', c.name),
-        c.catalog ? h('span.media-size', fmtSize(c.width_mm, c.height_mm)) : null);
+        c.catalog ? h('span.media-size', fmtSize(c.width_mm, c.height_mm)) : null,
+        canStar ? star(c) : null);
         options.push({ el, c });
         list.append(el);
       }
     };
-    group('Label stock', named);
-    group(named.length ? 'Other sizes' : 'Sizes', plain);
+    // The few sizes a person actually has come first: the ones they starred,
+    // then the ones last printed on this printer.
+    const isFav = (c) => app.isFavoriteMedia(c);
+    const recent = app.recentMedia();
+    const byRecency = (a, b) => recent.indexOf(a.id) - recent.indexOf(b.id);
+    const all = [...named, ...plain];
+    const favs = all.filter(isFav);
+    const recents = all.filter((c) => !isFav(c) && recent.includes(c.id)).sort(byRecency);
+    const rest = (c) => !isFav(c) && !recent.includes(c.id);
+    group('Your labels', favs);
+    group('Recently printed', recents);
+    group('Label stock', named.filter(rest));
+    group(named.length ? 'Other sizes' : 'Sizes', plain.filter(rest));
+    hint.hidden = !canStar || favs.length > 0 || Boolean(q);
     if (!options.length) list.append(h('div.media-empty', 'No label size matches.'));
     setActive(q ? 0 : Math.max(0, options.findIndex((o) => o.c.id === current)));
   };
@@ -83,7 +113,7 @@ function openMediaPicker(app, anchor) {
   });
   const note = app.printer?.capabilities ? null
     : h('div.media-note', app.printer ? 'The printer is offline. Showing the label stock catalog.' : 'No printer yet. Showing the label stock catalog.');
-  pop = popover(anchor, h('div.media-picker', search, note, list), { className: 'media-popover' });
+  pop = popover(anchor, h('div.media-picker', search, note, hint, list), { className: 'media-popover' });
   fill();
   search.focus();
 }
@@ -120,6 +150,7 @@ export function mountTopbar(app) {
     },
     onkeydown: (e) => { if (e.key === 'Enter') nameInput.blur(); },
   });
+  const newBtn = h('button.btn.new-btn', { type: 'button', 'aria-label': 'New label', onclick: () => app.newDocument(), title: 'Start a new, empty label' }, icon('file-plus'), h('span.btn-label', 'New'));
   const saveBtn = h('button.btn.save-btn', { type: 'button', onclick: () => app.save(), title: `Save (${shortcut('S')})` }, icon('save'), h('span.btn-label', 'Save'));
   const undoBtn = iconButton('undo', `Undo (${shortcut('Z')})`, () => ed.undo());
   const redoBtn = iconButton('redo', `Redo (${shortcut('Z', { shift: true })})`, () => ed.redo());
@@ -138,7 +169,7 @@ export function mountTopbar(app) {
     h('div.brand', { 'aria-hidden': 'true' }, h('span.brand-mark'), h('span.brand-name', 'PeelPrint')),
     h('h1.sr-only', 'PeelPrint label designer'),
     h('div.bar-group', { role: 'group', 'aria-label': 'Printer and label' }, printerBtn, mediaBtn),
-    h('div.bar-group.bar-doc', { role: 'group', 'aria-label': 'Template' }, nameInput, saveBtn, undoBtn, redoBtn),
+    h('div.bar-group.bar-doc', { role: 'group', 'aria-label': 'Template' }, newBtn, nameInput, saveBtn, undoBtn, redoBtn),
     h('div.bar-group.bar-end', { role: 'group', 'aria-label': 'Print' }, jobsBtn, helpBtn,
       h('label.copies-label', h('span.sr-only', 'Copies'), h('span.copies-x', { 'aria-hidden': 'true' }, '×'), copies),
       h('div.queue-group', queueBtn, queueOpen),

@@ -11,11 +11,16 @@ import {
 } from '../model.js';
 import { TOOLS, describeObject } from './rail.js';
 import { toast } from './dom.js';
+import { iconSvg, iconLabel } from './icons.js';
+import { pathProblem } from '../icons.js';
 
 const FIT_LABEL = { none: 'Fixed size', shrink: 'Shrink to fit', grow: 'Fill the box' };
 const IMAGE_FIT_LABEL = { contain: 'Fit inside', cover: 'Fill and crop', stretch: 'Stretch' };
 const DITHER_LABEL = { threshold: 'Threshold (line art)', 'floyd-steinberg': 'Floyd–Steinberg', atkinson: 'Atkinson' };
-const WEIGHT_LABEL = { 400: 'Regular', 700: 'Bold' };
+const WEIGHT_LABEL = {
+  100: 'Thin', 200: 'Extra light', 300: 'Light', 400: 'Regular', 500: 'Medium',
+  600: 'Semibold', 700: 'Bold', 800: 'Extra bold', 900: 'Black',
+};
 
 const BUILTIN_TOKENS = [
   ['{{today}}', 'Today’s date'],
@@ -48,7 +53,7 @@ export function mountPanel(app) {
     const sel = ed.selected();
     if (sel.length === 1) {
       const o = sel[0];
-      return `one:${o.id}:${o.type}:${o.symbology ?? ''}:${o.font ?? ''}:${o.fit ?? ''}:${o.dither ?? ''}:${o.asset ?? ''}:${ed.canEdit}`;
+      return `one:${o.id}:${o.type}:${o.symbology ?? ''}:${o.font ?? ''}:${o.fit ?? ''}:${o.dither ?? ''}:${o.asset ?? ''}:${o.icon ?? ''}:${typeof o.path === 'string' ? o.path.length : ''}:${ed.canEdit}`;
     }
     if (sel.length > 1) return `many:${sel.map((o) => o.id).join(',')}:${ed.canEdit}`;
     const use = app.variableUse();
@@ -192,7 +197,7 @@ export function mountPanel(app) {
 
     if (o.type === 'text') {
       const fonts = FONTS.map((f) => [f.family, f.family]);
-      if (o.font && !FONTS.some((f) => f.family === o.font)) fonts.push([o.font, `${o.font} (not bundled)`]);
+      if (o.font && !FONTS.some((f) => f.family === o.font)) fonts.push([o.font, `${o.font} (not installed)`]);
       const family = FONTS.find((f) => f.family === (o.font ?? 'Inter')) ?? FONTS[0];
       const weights = [...new Set(family.faces.map((f) => f.weight))].map((w) => [w, WEIGHT_LABEL[w] ?? String(w)]);
       const cur = withDefaults(o);
@@ -259,6 +264,21 @@ export function mountPanel(app) {
         choice(id, 'dither', 'Conversion to black and white', DITHER_METHODS.map((d) => [d, DITHER_LABEL[d]])),
         thresholdRow,
         toggle(id, 'invert', 'Invert')));
+    } else if (o.type === 'icon') {
+      const drawable = typeof o.path === 'string' && !pathProblem(o.path);
+      root.append(section(null,
+        h('div.image-row',
+          h('div.thumb.thumb-icon', drawable ? iconSvg(o.path, 40) : icon('help', 20)),
+          h('div.icon-about',
+            h('span.icon-name', o.icon ? iconLabel(o.icon) : 'Custom outline'),
+            h('button.btn', { type: 'button', disabled: disabled(), onclick: () => app.replaceIcon(id) }, icon('search'), 'Change…'))),
+        toggle(id, 'invert', 'White on black'),
+        info));
+      refreshers.push(() => {
+        const r = ed.renderInfo(id);
+        info.hidden = !(r && r.sizePx);
+        if (r && r.sizePx) info.textContent = `Drawn ${fmtMm(pxToMm(r.sizePx, app.geo.dpi))} mm (${r.sizePx} dots) across. An icon keeps its square shape inside the box.`;
+      });
     } else if (o.type === 'rect' || o.type === 'ellipse' || o.type === 'line') {
       root.append(section(null,
         h('div.grid2',
