@@ -1,0 +1,122 @@
+{
+  "peelprint": 1,
+  "name": "Caution bottle",
+  "media": {
+    "width_mm": 57.15,
+    "height_mm": 31.75,
+    "stock": "dymo-30334"
+  },
+  "orientation": "landscape",
+  "shape": "rect",
+  "variables": [
+    {
+      "key": "contents",
+      "label": "Contents",
+      "default": "Bleach solution"
+    },
+    {
+      "key": "detail",
+      "label": "Strength or date",
+      "default": "1 part in 10, mixed {{today:%d %b}}"
+    },
+    {
+      "key": "warning",
+      "label": "Warning",
+      "default": "Do not mix with other cleaners"
+    },
+    {
+      "key": "symbol",
+      "label": "Symbol",
+      "default": "mdi:alert"
+    }
+  ],
+  "objects": [
+    {
+      "id": "o1",
+      "type": "text",
+      "x": 6,
+      "y": 3,
+      "w": 45.15,
+      "h": 6.5,
+      "rotate": 0,
+      "text": "CAUTION",
+      "font": "Archivo Black",
+      "size_pt": 13,
+      "weight": 400,
+      "italic": false,
+      "align": "center",
+      "valign": "middle",
+      "fit": "shrink",
+      "line_height": 1.1,
+      "invert": true
+    },
+    {
+      "id": "o2",
+      "type": "icon",
+      "x": 6,
+      "y": 11,
+      "w": 12,
+      "h": 12,
+      "rotate": 0,
+      "icon": "{{symbol}}",
+      "invert": false
+    },
+    {
+      "id": "o3",
+      "type": "text",
+      "x": 20,
+      "y": 10.8,
+      "w": 31.15,
+      "h": 7.4,
+      "rotate": 0,
+      "text": "{{contents}}",
+      "font": "Inter",
+      "size_pt": 13,
+      "weight": 700,
+      "italic": false,
+      "align": "left",
+      "valign": "middle",
+      "fit": "shrink",
+      "line_height": 1.1,
+      "invert": false
+    },
+    {
+      "id": "o4",
+      "type": "text",
+      "x": 20,
+      "y": 18.2,
+      "w": 31.15,
+      "h": 4.8,
+      "rotate": 0,
+      "text": "{{detail}}",
+      "font": "Atkinson Hyperlegible",
+      "size_pt": 7.5,
+      "weight": 400,
+      "italic": false,
+      "align": "left",
+      "valign": "middle",
+      "fit": "shrink",
+      "line_height": 1.1,
+      "invert": false
+    },
+    {
+      "id": "o5",
+      "type": "text",
+      "x": 6,
+      "y": 24.4,
+      "w": 45.15,
+      "h": 4.4,
+      "rotate": 0,
+      "text": "{{warning}}",
+      "font": "Atkinson Hyperlegible",
+      "size_pt": 7.5,
+      "weight": 700,
+      "italic": false,
+      "align": "center",
+      "valign": "middle",
+      "fit": "shrink",
+      "line_height": 1.1,
+      "invert": false
+    }
+  ]
+}

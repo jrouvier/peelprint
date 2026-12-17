@@ -1,0 +1,63 @@
+{
+  "peelprint": 1,
+  "name": "Return address",
+  "media": {
+    "width_mm": 50.8,
+    "height_mm": 19.05,
+    "stock": "dymo-30330"
+  },
+  "orientation": "landscape",
+  "shape": "rect",
+  "variables": [
+    {
+      "key": "name",
+      "label": "Name",
+      "default": "Maple & Pine Workshop"
+    },
+    {
+      "key": "address",
+      "label": "Address",
+      "default": "14 Canal Street\\nLeeds LS1 4AB"
+    }
+  ],
+  "objects": [
+    {
+      "id": "o1",
+      "type": "text",
+      "x": 6,
+      "y": 3.4,
+      "w": 38.8,
+      "h": 4.6,
+      "rotate": 0,
+      "text": "{{name}}",
+      "font": "Inter",
+      "size_pt": 9,
+      "weight": 700,
+      "italic": false,
+      "align": "left",
+      "valign": "middle",
+      "fit": "shrink",
+      "line_height": 1.1,
+      "invert": false
+    },
+    {
+      "id": "o2",
+      "type": "text",
+      "x": 6,
+      "y": 8.3,
+      "w": 38.8,
+      "h": 8.2,
+      "rotate": 0,
+      "text": "{{address}}",
+      "font": "Inter",
+      "size_pt": 8,
+      "weight": 400,
+      "italic": false,
+      "align": "left",
+      "valign": "top",
+      "fit": "shrink",
+      "line_height": 1.15,
+      "invert": false
+    }
+  ]
+}

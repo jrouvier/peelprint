@@ -1,0 +1,137 @@
+{
+  "peelprint": 1,
+  "name": "Shelf price",
+  "media": {
+    "width_mm": 88.9,
+    "height_mm": 25.4,
+    "stock": "dymo-1933081"
+  },
+  "orientation": "landscape",
+  "shape": "rect",
+  "variables": [
+    {
+      "key": "product",
+      "label": "Product",
+      "default": "Oat milk, barista"
+    },
+    {
+      "key": "size",
+      "label": "Size",
+      "default": "1 litre"
+    },
+    {
+      "key": "price",
+      "label": "Price",
+      "default": "2.45"
+    },
+    {
+      "key": "unit",
+      "label": "Unit price",
+      "default": "2.45 per litre"
+    },
+    {
+      "key": "code",
+      "label": "Barcode (EAN-13)",
+      "default": "5012345678900"
+    }
+  ],
+  "objects": [
+    {
+      "id": "o1",
+      "type": "text",
+      "x": 6,
+      "y": 2.5,
+      "w": 44,
+      "h": 7,
+      "rotate": 0,
+      "text": "{{product}}",
+      "font": "Inter",
+      "size_pt": 13,
+      "weight": 700,
+      "italic": false,
+      "align": "left",
+      "valign": "middle",
+      "fit": "shrink",
+      "line_height": 1.1,
+      "invert": false
+    },
+    {
+      "id": "o2",
+      "type": "text",
+      "x": 6,
+      "y": 9.5,
+      "w": 44,
+      "h": 4,
+      "rotate": 0,
+      "text": "{{size}}",
+      "font": "Atkinson Hyperlegible",
+      "size_pt": 8,
+      "weight": 400,
+      "italic": false,
+      "align": "left",
+      "valign": "middle",
+      "fit": "shrink",
+      "line_height": 1.1,
+      "invert": false
+    },
+    {
+      "id": "o3",
+      "type": "barcode",
+      "x": 6,
+      "y": 14.5,
+      "w": 24.2,
+      "h": 8.4,
+      "rotate": 0,
+      "symbology": "ean13",
+      "data": "{{code}}",
+      "show_text": false
+    },
+    {
+      "id": "o4",
+      "type": "text",
+      "x": 52,
+      "y": 2.5,
+      "w": 30.9,
+      "h": 14,
+      "rotate": 0,
+      "text": "{{price}}",
+      "font": "Archivo Black",
+      "size_pt": 34,
+      "weight": 400,
+      "italic": false,
+      "align": "right",
+      "valign": "middle",
+      "fit": "shrink",
+      "line_height": 1.1,
+      "invert": false
+    },
+    {
+      "id": "o5",
+      "type": "line",
+      "x": 52,
+      "y": 17.3,
+      "x2": 82.9,
+      "y2": 17.3,
+      "stroke_mm": 0.3
+    },
+    {
+      "id": "o6",
+      "type": "text",
+      "x": 52,
+      "y": 18,
+      "w": 30.9,
+      "h": 4.9,
+      "rotate": 0,
+      "text": "{{unit}}",
+      "font": "Atkinson Hyperlegible",
+      "size_pt": 7.5,
+      "weight": 400,
+      "italic": false,
+      "align": "right",
+      "valign": "middle",
+      "fit": "shrink",
+      "line_height": 1.1,
+      "invert": false
+    }
+  ]
+}

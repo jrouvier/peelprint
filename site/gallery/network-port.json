@@ -1,0 +1,75 @@
+{
+  "peelprint": 1,
+  "name": "Network port",
+  "media": {
+    "width_mm": 47.62,
+    "height_mm": 12.7,
+    "stock": "dymo-30346"
+  },
+  "orientation": "landscape",
+  "shape": "rect",
+  "variables": [
+    {
+      "key": "port",
+      "label": "Port",
+      "default": "A-12"
+    },
+    {
+      "key": "goes",
+      "label": "Goes to",
+      "default": "Office desk, left wall"
+    }
+  ],
+  "objects": [
+    {
+      "id": "o1",
+      "type": "text",
+      "x": 6,
+      "y": 2.5,
+      "w": 13,
+      "h": 7.7,
+      "rotate": 0,
+      "text": "{{port}}",
+      "font": "JetBrains Mono",
+      "size_pt": 11,
+      "weight": 700,
+      "italic": false,
+      "align": "center",
+      "valign": "middle",
+      "fit": "shrink",
+      "line_height": 1.1,
+      "invert": true
+    },
+    {
+      "id": "o2",
+      "type": "icon",
+      "x": 19.6,
+      "y": 4.35,
+      "w": 4,
+      "h": 4,
+      "rotate": 0,
+      "icon": "mdi:arrow-right-bold",
+      "path": "M4,15V9H12V4.16L19.84,12L12,19.84V15H4Z",
+      "invert": false
+    },
+    {
+      "id": "o3",
+      "type": "text",
+      "x": 24.2,
+      "y": 2.5,
+      "w": 17.42,
+      "h": 7.7,
+      "rotate": 0,
+      "text": "{{goes}}",
+      "font": "Roboto Condensed",
+      "size_pt": 8.5,
+      "weight": 700,
+      "italic": false,
+      "align": "left",
+      "valign": "middle",
+      "fit": "shrink",
+      "line_height": 1.0,
+      "invert": false
+    }
+  ]
+}

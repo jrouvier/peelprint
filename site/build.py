@@ -83,6 +83,26 @@ GALLERY = [
     ("freezer-bag", "What it is, how much, and the date it was frozen, filled in for you."),
     ("guest-wifi", "A QR code that joins a phone to the network, "
      "with the name and password in print."),
+    ("shipping-address", "Sender, recipient and an order barcode. The address is one field: "
+     "write \\n between its lines, in the form or in a spreadsheet."),
+    ("return-address", "Your name and address, small, for the corner of an envelope."),
+    ("fragile-parcel", "A headline you can change and three handling symbols, to stick "
+     "beside the address."),
+    ("name-badge", "A first name that fills the badge, with a line for a role or a team. "
+     "Print a whole guest list from a spreadsheet."),
+    ("numbered-ticket", "A raffle or cloakroom ticket. The number counts up by itself "
+     "through a batch."),
+    ("shelf-price", "A product, its price and unit price, and an EAN-13 barcode for the till."),
+    ("parts-drawer", "A part, what it is and where it lives, with the stock code "
+     "as a Data Matrix."),
+    ("network-port", "A patch panel or wall port and where its cable ends up."),
+    ("caution-bottle", "What is in the bottle and what not to do with it. "
+     "The warning symbol is a variable."),
+    ("service-reminder", "When something was last changed and when it is due again."),
+    ("plant-marker", "A plant, its variety and the day it was sown, filled in for you."),
+    ("spice-jar-lid", "A round label for the lid, so the jar can be found from above."),
+    ("file-folder", "A category, a title and a year for the tab of a folder."),
+    ("book-spine", "A class number, author letters, year and copy, stacked for a spine."),
 ]
 
 

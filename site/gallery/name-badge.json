@@ -1,0 +1,82 @@
+{
+  "peelprint": 1,
+  "name": "Name badge",
+  "media": {
+    "width_mm": 101.6,
+    "height_mm": 57.15,
+    "stock": "dymo-30857"
+  },
+  "orientation": "landscape",
+  "shape": "rect",
+  "variables": [
+    {
+      "key": "name",
+      "label": "Name",
+      "default": "Priya"
+    },
+    {
+      "key": "detail",
+      "label": "Role or team",
+      "default": "Volunteer · Front desk"
+    }
+  ],
+  "objects": [
+    {
+      "id": "o1",
+      "type": "text",
+      "x": 6,
+      "y": 4.5,
+      "w": 89.6,
+      "h": 13,
+      "rotate": 0,
+      "text": "HELLO, MY NAME IS",
+      "font": "Archivo Black",
+      "size_pt": 20,
+      "weight": 400,
+      "italic": false,
+      "align": "center",
+      "valign": "middle",
+      "fit": "shrink",
+      "line_height": 1.1,
+      "invert": true
+    },
+    {
+      "id": "o2",
+      "type": "text",
+      "x": 6,
+      "y": 19.5,
+      "w": 89.6,
+      "h": 23,
+      "rotate": 0,
+      "text": "{{name}}",
+      "font": "Archivo Black",
+      "size_pt": 54,
+      "weight": 400,
+      "italic": false,
+      "align": "center",
+      "valign": "middle",
+      "fit": "shrink",
+      "line_height": 1.1,
+      "invert": false
+    },
+    {
+      "id": "o3",
+      "type": "text",
+      "x": 6,
+      "y": 44,
+      "w": 89.6,
+      "h": 8.5,
+      "rotate": 0,
+      "text": "{{detail}}",
+      "font": "Inter",
+      "size_pt": 15,
+      "weight": 400,
+      "italic": false,
+      "align": "center",
+      "valign": "middle",
+      "fit": "shrink",
+      "line_height": 1.1,
+      "invert": false
+    }
+  ]
+}

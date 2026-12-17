@@ -1,0 +1,87 @@
+{
+  "peelprint": 1,
+  "name": "File folder",
+  "media": {
+    "width_mm": 87.31,
+    "height_mm": 14.29,
+    "stock": "dymo-30327"
+  },
+  "orientation": "landscape",
+  "shape": "rect",
+  "variables": [
+    {
+      "key": "category",
+      "label": "Category",
+      "default": "HOME"
+    },
+    {
+      "key": "title",
+      "label": "Title",
+      "default": "Household insurance"
+    },
+    {
+      "key": "year",
+      "label": "Year",
+      "default": "{{today:%Y}}"
+    }
+  ],
+  "objects": [
+    {
+      "id": "o1",
+      "type": "text",
+      "x": 6,
+      "y": 2.5,
+      "w": 15,
+      "h": 9.29,
+      "rotate": 0,
+      "text": "{{category}}",
+      "font": "Archivo Black",
+      "size_pt": 9,
+      "weight": 400,
+      "italic": false,
+      "align": "center",
+      "valign": "middle",
+      "fit": "shrink",
+      "line_height": 1.1,
+      "invert": true
+    },
+    {
+      "id": "o2",
+      "type": "text",
+      "x": 23,
+      "y": 2.5,
+      "w": 42,
+      "h": 9.29,
+      "rotate": 0,
+      "text": "{{title}}",
+      "font": "Inter",
+      "size_pt": 13,
+      "weight": 700,
+      "italic": false,
+      "align": "left",
+      "valign": "middle",
+      "fit": "shrink",
+      "line_height": 1.1,
+      "invert": false
+    },
+    {
+      "id": "o3",
+      "type": "text",
+      "x": 66,
+      "y": 2.5,
+      "w": 15.31,
+      "h": 9.29,
+      "rotate": 0,
+      "text": "{{year}}",
+      "font": "JetBrains Mono",
+      "size_pt": 13,
+      "weight": 700,
+      "italic": false,
+      "align": "right",
+      "valign": "middle",
+      "fit": "shrink",
+      "line_height": 1.1,
+      "invert": false
+    }
+  ]
+}

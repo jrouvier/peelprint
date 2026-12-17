@@ -1,0 +1,54 @@
+{
+  "peelprint": 1,
+  "name": "Book spine",
+  "media": {
+    "width_mm": 25.4,
+    "height_mm": 38.1,
+    "stock": "dymo-30347"
+  },
+  "orientation": "portrait",
+  "shape": "rect",
+  "variables": [
+    {
+      "key": "number",
+      "label": "Class number",
+      "default": "641.5"
+    },
+    {
+      "key": "author",
+      "label": "Author letters",
+      "default": "OTT"
+    },
+    {
+      "key": "year",
+      "label": "Year",
+      "default": "2018"
+    },
+    {
+      "key": "copy",
+      "label": "Copy",
+      "default": "c.2"
+    }
+  ],
+  "objects": [
+    {
+      "id": "o1",
+      "type": "text",
+      "x": 3,
+      "y": 6,
+      "w": 19.4,
+      "h": 26.1,
+      "rotate": 0,
+      "text": "{{number}}\n{{author}}\n{{year}}\n{{copy}}",
+      "font": "IBM Plex Mono",
+      "size_pt": 13,
+      "weight": 700,
+      "italic": false,
+      "align": "center",
+      "valign": "middle",
+      "fit": "shrink",
+      "line_height": 1.25,
+      "invert": false
+    }
+  ]
+}

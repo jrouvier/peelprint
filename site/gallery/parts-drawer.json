@@ -1,0 +1,104 @@
+{
+  "peelprint": 1,
+  "name": "Parts drawer",
+  "media": {
+    "width_mm": 53.97,
+    "height_mm": 25.4,
+    "stock": "dymo-30336"
+  },
+  "orientation": "landscape",
+  "shape": "rect",
+  "variables": [
+    {
+      "key": "part",
+      "label": "Part",
+      "default": "M3×8"
+    },
+    {
+      "key": "description",
+      "label": "Description",
+      "default": "Socket head cap screw, A2 stainless"
+    },
+    {
+      "key": "sku",
+      "label": "Stock code",
+      "default": "FAS-0308"
+    },
+    {
+      "key": "location",
+      "label": "Location",
+      "default": "Drawer C4"
+    }
+  ],
+  "objects": [
+    {
+      "id": "o1",
+      "type": "barcode",
+      "x": 6,
+      "y": 5.2,
+      "w": 15,
+      "h": 15,
+      "rotate": 0,
+      "symbology": "datamatrix",
+      "data": "{{sku}}",
+      "show_text": false
+    },
+    {
+      "id": "o2",
+      "type": "text",
+      "x": 23,
+      "y": 3,
+      "w": 24.97,
+      "h": 7,
+      "rotate": 0,
+      "text": "{{part}}",
+      "font": "JetBrains Mono",
+      "size_pt": 14,
+      "weight": 700,
+      "italic": false,
+      "align": "left",
+      "valign": "middle",
+      "fit": "shrink",
+      "line_height": 1.1,
+      "invert": false
+    },
+    {
+      "id": "o3",
+      "type": "text",
+      "x": 23,
+      "y": 10.2,
+      "w": 24.97,
+      "h": 6.6,
+      "rotate": 0,
+      "text": "{{description}}",
+      "font": "Roboto Condensed",
+      "size_pt": 7.5,
+      "weight": 400,
+      "italic": false,
+      "align": "left",
+      "valign": "top",
+      "fit": "shrink",
+      "line_height": 1.05,
+      "invert": false
+    },
+    {
+      "id": "o4",
+      "type": "text",
+      "x": 23,
+      "y": 17.4,
+      "w": 24.97,
+      "h": 5,
+      "rotate": 0,
+      "text": "{{sku}} · {{location}}",
+      "font": "Atkinson Hyperlegible",
+      "size_pt": 7,
+      "weight": 700,
+      "italic": false,
+      "align": "left",
+      "valign": "middle",
+      "fit": "shrink",
+      "line_height": 1.1,
+      "invert": false
+    }
+  ]
+}
