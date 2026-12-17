@@ -158,7 +158,7 @@ describe('stdio, queue only (the default)', () => {
 
   test('the format guide is generated from the model', async () => {
     const { data } = await call(client, 'get_format_guide');
-    for (const needle of ['`size_pt`', 'Archivo Black', '`datamatrix`', '\\{{', '`fit`', 'rotate', '"peelprint": 1']) {
+    for (const needle of ['`size_pt`', 'Archivo Black', '`datamatrix`', '\\{{', '`fit`', 'rotate', '"peelprint": 1', '## Layout', 'Do not draw a border']) {
       assert.ok(data.includes(needle), `guide mentions ${needle}`);
     }
   });

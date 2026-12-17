@@ -31,7 +31,7 @@ inside an installed wheel).
 
 | Tool | What it does |
 |---|---|
-| `get_format_guide` | The template format: units, coordinates, every object type and field, fonts, symbologies, variables, an example. Generated from the code. |
+| `get_format_guide` | The template format: units, coordinates, every object type and field, fonts, symbologies, variables, layout advice (no border, centre on the label), an example. Generated from the code. |
 | `search_icons` | Find icons in the bundled [icon library](icons.md) by word or category. An icon object then needs only the name; the server fills in its outline. |
 | `list_printers` | Printers, their resolution and label sizes, in design orientation with printable margins. |
 | `list_templates`, `get_template` | Saved templates and their variables; `get_template` returns the `etag` needed to update one. |
