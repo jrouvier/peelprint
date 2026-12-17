@@ -236,6 +236,24 @@ test('unknown keys: read-only, warned, never dropped', () => {
   assert.deepEqual(JSON.parse(serializeTemplate(r.template)), JSON.parse(before), 'and serialises back losslessly');
 });
 
+test('app data: opaque, kept, and the template stays editable', () => {
+  const t = valid();
+  t.app = { goeshere: { printable_margins_mm: { top: 1.5 }, front_mm: [17.28, 71.28], anything: [null, { deep: true }] } };
+  const before = JSON.stringify(t);
+  const r = loadTemplate(before);
+  assert.equal(r.ok, true);
+  assert.equal(r.readOnly, false);
+  assert.deepEqual(r.unknownKeys, []);
+  assert.deepEqual(r.warnings, []);
+  assert.equal(serializeTemplate(r.template).trim(), JSON.stringify(t, null, 2));
+
+  for (const bad of [[1], 'x', null, 3]) {
+    const v = validateTemplate({ ...valid(), app: bad });
+    assert.equal(v.ok, false, JSON.stringify(bad));
+    assert.deepEqual(codes(v.errors), ['type']);
+  }
+});
+
 test('unknown object type: read-only, kept', () => {
   const t = valid();
   t.objects.push({ id: 'o8', type: 'hologram', x: 1, y: 1, shimmer: true });

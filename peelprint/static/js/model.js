@@ -399,6 +399,10 @@ export const TEMPLATE_SCHEMA = {
   shape: oneOf(SHAPES, { default: 'rect' }),
   variables: { type: 'array', default: [] },
   objects: { type: 'array', required: true },
+  // Opaque data for the programs that create or use the template, one key
+  // per program: { "goeshere": { ... } }. PeelPrint keeps it as it is and
+  // never reads it, so nothing in it makes the template read-only.
+  app: { type: 'object' },
 };
 
 export const MEDIA_SCHEMA = {

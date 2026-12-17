@@ -264,6 +264,15 @@ def test_unknown_keys_are_preserved(store: Store):
     assert saved["objects"][0]["letter_spacing"] == 0.5
 
 
+def test_app_data_is_kept_and_must_be_an_object(store: Store):
+    doc = copy.deepcopy(TEMPLATE)
+    doc["app"] = {"goeshere": {"front_mm": [17.28, 71.28], "id": None}}
+    store.put_template("with-app", doc)
+    assert store.get_template("with-app")["app"] == doc["app"]
+    with pytest.raises(ValidationError, match="template.app"):
+        store.put_template("bad-app", {**TEMPLATE, "app": ["not", "an", "object"]})
+
+
 def test_list_is_sorted_by_name_and_skips_junk(store: Store):
     store.put_template("b", {**TEMPLATE, "name": "beta"})
     store.put_template("a", {**TEMPLATE, "name": "Zeta"})

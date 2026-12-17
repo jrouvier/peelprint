@@ -62,7 +62,7 @@ export function formatGuide(model) {
   for (const [name, spec] of Object.entries(model.VARIABLE_SCHEMA)) push(describeField(name, spec));
   push(
     '',
-    'Unknown keys anywhere make the template read-only in the editor, so do not invent fields.',
+    'Unknown keys anywhere make the template read-only in the editor, so do not invent fields. To store data of your own (an id, settings your program needs), put it under the top-level `app` object, one key per program: `"app": { "myapp": { ... } }`. PeelPrint keeps it as it is and never reads it.',
     '',
     '## Objects',
     '',

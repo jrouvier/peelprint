@@ -431,6 +431,9 @@ def validate_template(doc: Any) -> dict:
 
     check.choice("orientation", ("landscape", "portrait"))
     check.choice("shape", ("rect", "rounded", "ellipse"))
+    # Opaque data for other programs: kept as it is, only its type is checked.
+    if "app" in doc and not isinstance(doc["app"], dict):
+        raise ValidationError("template.app must be an object")
 
     variables = doc.get("variables", [])
     if not isinstance(variables, list):

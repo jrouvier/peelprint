@@ -57,7 +57,13 @@ top-left corner of the label as you read it.
   (`"path": "M13 14H11V9H13..."`), filled black, and the name it came from
   (`"icon": "mdi:alert"`). `invert` draws it white on a black box. See
   [Icons](icons.md).
-- Keys the server does not know are kept as they are, never dropped.
+- Keys the server does not know are kept as they are, never dropped, but the
+  editor opens such a template read-only.
+- `app` is the place for a program's own data: settings it needs when it
+  updates the template, or its own identifier for it. Give it one key per
+  program, `"app": { "myapp": { "id": "shelf-b7" } }`. PeelPrint keeps what
+  is inside as it is and never reads it, and the template stays editable.
+  Duplicating a template copies `app` too.
 - A template's slug, its file name and URL, is 1 to 64 characters of `a-z`,
   `0-9` and `-`, and does not start with `-`.
 

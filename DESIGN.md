@@ -384,6 +384,12 @@ in design orientation. The format is versioned so later changes can migrate it.
     never prints blank, so a typo such as `{{iten}}` is visible in the preview.
 - Unknown keys or newer `peelprint` versions must load read-only, with a
   warning. Never silently drop data.
+- `app` (optional, top level) holds opaque data for the programs that create
+  or use the template, one key per program, e.g.
+  `"app": { "goeshere": { "front_mm": [17.3, 71.3] } }`. PeelPrint checks only
+  that it is an object, never reads or changes what is inside, keeps it on
+  save and on duplicate, and does not treat it as an unknown key, so the
+  template stays editable. Its contents are not rendered.
 
 ## 5. HTTP API
 
