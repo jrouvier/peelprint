@@ -7,7 +7,7 @@
 import { prepareUpload } from './bitmap.js';
 
 /** Render problems that must never reach the printer: the label would be wrong. */
-export const HARD_CODES = new Set(['barcode-error', 'image-missing', 'object-error', 'unknown-object-type', 'font-failed', 'media-unavailable']);
+export const HARD_CODES = new Set(['barcode-error', 'image-missing', 'icon-missing', 'object-error', 'unknown-object-type', 'font-failed', 'media-unavailable']);
 /** Problems the user may knowingly print through. */
 export const SOFT_CODES = new Set(['barcode-too-small', 'font-substituted']);
 

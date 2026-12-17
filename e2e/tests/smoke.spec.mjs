@@ -268,14 +268,78 @@ test('print with variables: the form fills {{item}}', async ({ page, request }) 
 
   const expected = await appUploadPBM(page, { item: 'Basmati rice' }, 1);
   expect(jobFile(job, 'pbm').equals(expected), 'printed bitmap carries the value typed').toBe(true);
+
+  // \n typed in a value is a line break, the same as a real one.
+  const typed = await appUploadPBM(page, { item: 'Basmati\\nrice' }, 1);
+  expect(typed.equals(await appUploadPBM(page, { item: 'Basmati\nrice' }, 1)), 'backslash-n breaks the line').toBe(true);
+  expect(typed.equals(await appUploadPBM(page, { item: 'Basmati rice' }, 1))).toBe(false);
   const { history } = await getJSON(request, '/api/history?limit=1');
   expect(history[0]).toMatchObject({ template: 'pantry-jar', vars: { item: 'Basmati rice', n: 1 } });
 
   // The value is remembered for the next print.
   await topbarPrint(page).click();
   await expect(dlg.getByLabel('Item')).toHaveValue('Basmati rice');
+  await expect(dlg.getByText('in a value to start a new line.')).toBeVisible();
   await dlg.getByRole('button', { name: 'Cancel', exact: true }).click();
   await expect(dlg).toBeHidden();
+});
+
+test('an icon chosen when printing: a variable names it, the print form has the chooser', async ({ page, request }) => {
+  await standardSetup(request, { format: 'pwg-raster' });
+  await openApp(page);
+  await page.getByRole('button', { name: 'New label' }).click();
+
+  await page.getByRole('toolbar', { name: 'Insert' }).getByTitle('Insert icon (C)').click();
+  const picker = page.getByRole('dialog', { name: 'Choose an icon' });
+  await picker.getByRole('searchbox', { name: 'Search icons' }).fill('alert');
+  await picker.getByRole('button', { name: 'alert', exact: true }).click();
+
+  // Hand the choice to a new variable: the icon on screen becomes its default.
+  const panel = page.locator('#panel');
+  await panel.getByLabel('Which icon').selectOption({ label: 'Chosen when printing (new variable)…' });
+  await expect(panel.locator('.icon-name')).toHaveText('{{icon}}');
+  await expect(panel.locator('.panel-info')).toContainText('Showing “mdi:alert”');
+  await expect(panel.getByLabel('Which icon')).toHaveValue('var:icon');
+
+  const name = page.getByRole('textbox', { name: 'Template name' });
+  await name.fill('Hazard');
+  await name.press('Enter');
+  await page.keyboard.press('ControlOrMeta+s');
+  await expect(toast(page, 'Saved “Hazard”')).toBeVisible();
+  const saved = await getJSON(request, '/api/templates/hazard');
+  expect(saved.variables).toEqual([{ key: 'icon', label: 'Icon', default: 'mdi:alert' }]);
+  expect(saved.objects[0].icon).toBe('{{icon}}');
+  expect(saved.objects[0].path).toBeUndefined();
+  const withAlert = await appUploadPBM(page, {}, 1);
+
+  // The print form offers the chooser for that variable.
+  await topbarPrint(page).click();
+  const dlg = page.getByRole('dialog', { name: 'Print “Hazard”' });
+  const field = dlg.getByLabel('Icon', { exact: true });
+  await expect(field).toHaveValue('mdi:alert');
+  await dlg.getByRole('button', { name: 'Choose an icon for Icon' }).click();
+  const chooser = page.getByRole('dialog', { name: 'Choose an icon' });
+  await chooser.getByRole('searchbox', { name: 'Search icons' }).fill('recycle');
+  await chooser.getByRole('button', { name: 'recycle', exact: true }).click();
+  await expect(field).toHaveValue('mdi:recycle');
+  await expect(dlg.locator('.icon-value-glyph svg')).toBeVisible();
+
+  const since = lastJobId();
+  await dlg.getByRole('button', { name: 'Print', exact: true }).click();
+  await expect(dlg).toBeHidden();
+  const [job] = await waitForJobs(since, 1);
+  const expected = await appUploadPBM(page, { icon: 'mdi:recycle' }, 1);
+  expect(expected.equals(withAlert)).toBe(false);
+  expect(jobFile(job, 'pbm').equals(expected), 'the chosen icon is what printed').toBe(true);
+
+  // A name that is not an icon never reaches the printer.
+  await topbarPrint(page).click();
+  await field.fill('no such icon');
+  await expect(dlg.locator('.icon-value-glyph.unknown')).toBeVisible();
+  await dlg.getByRole('button', { name: 'Print', exact: true }).click();
+  const blocked = page.getByRole('alertdialog', { name: 'Not printed' });
+  await expect(blocked).toContainText('There is no icon named "no such icon"');
+  expect(lastJobId()).toBe(since + 1);
 });
 
 test('CSV batch: three rows, one job each, serial {{n}} counts up', async ({ page, request }) => {

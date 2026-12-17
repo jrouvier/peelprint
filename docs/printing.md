@@ -15,10 +15,14 @@ under **Variables** in the right-hand panel when nothing is selected; see
 ## One label
 
 The **One label** tab of the print form has a field for each variable, filled
-with its default or the value you used last time. The preview on the right is
+with its default or the value you used last time. Type `\n` in a value to
+start a new line. The preview on the right is
 the exact bitmap that will print, and updates as you type. Set **Copies**,
 then press **Print**, or **Add to queue** to print it later with others (see
 [Print queue](print-queue.md)).
+
+A variable that names an [icon](icons.md#an-icon-chosen-when-printing) has a
+**Choose…** button next to its field, which opens the icon chooser.
 
 ## A batch from a spreadsheet
 
@@ -52,6 +56,17 @@ Red lentils,Turkey
 - **Quotes.** Put a value in double quotes when it contains the separator or
   a line break, and write `""` for a quote inside it. Spaces around an
   unquoted value are dropped.
+- **Line breaks.** Write `\n` where a value should start a new line, which
+  keeps a multi-line address in one cell:
+
+  ```csv
+  name,address
+  Ann Lee,12 High St\nLeeds\nLS1 1AA
+  Raj Patel,"Flat 4, 9 Mill Lane\nYork\nYO1 7HH"
+  ```
+
+  A real line break inside a quoted cell works too. To print a backslash
+  followed by n, write `\\n`.
 - **Copies of each** prints every row that many times.
 
 ### Serial numbers
@@ -68,8 +83,8 @@ Batch tab: you give the **Number of labels** instead of rows.
 A batch is rendered completely before the first label is sent.
 
 - A row that would print wrong stops the whole batch and is named: a barcode
-  that cannot encode its data, a missing image, a label size the printer does
-  not have.
+  that cannot encode its data, a missing image, an icon name that does not
+  exist, a label size the printer does not have.
 - Softer problems, such as a substituted font, ask **Print anyway**.
 - Text that does not fit its box, and anything too close to the edge of the
   printable area, show as warnings under the preview.

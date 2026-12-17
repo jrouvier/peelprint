@@ -18,6 +18,8 @@ import {
 import { renderDetailed } from './render.js';
 import { ensureFonts, fontsReady } from './fonts.js';
 import { loadTemplateImages } from './assets.js';
+import { hasVariableIcons } from './icons.js';
+import { loadIconLibrary, loadedIconLibrary } from './ui/icons.js';
 
 export const UNDO_LEVELS = 100;
 const RULER = 22; // px, width of the rulers
@@ -37,6 +39,9 @@ export async function prepareResources(template) {
   const [fonts, imgs] = await Promise.all([
     ensureFonts(template),
     loadTemplateImages(template, { cache: imageCache }),
+    // Icons named by a variable are looked up in the library when drawn. If
+    // it cannot be loaded the renderer reports each such icon as missing.
+    hasVariableIcons(template) ? loadIconLibrary().catch(() => null) : null,
   ]);
   return { images: imgs.images, failedFonts: fonts.failed, failedImages: imgs.failed };
 }
@@ -263,10 +268,12 @@ export class Editor extends EventTarget {
       const img = imageCache.get(o.asset);
       return !img || img instanceof Promise;
     });
-    if (fontsReady(t) && !needImages) return;
+    const needIcons = hasVariableIcons(t) && !loadedIconLibrary() && !this.iconsFailed;
+    if (fontsReady(t) && !needImages && !needIcons) return;
     const ticket = ++this.pending;
     prepareResources(t).then((r) => {
       for (const f of r.failedImages) this.failedAssets.add(f.asset);
+      if (needIcons && !loadedIconLibrary()) this.iconsFailed = true;
       if (ticket === this.pending) this.invalidate(true);
     });
   }

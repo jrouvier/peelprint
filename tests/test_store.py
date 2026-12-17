@@ -347,6 +347,23 @@ def test_required_template_fields(path: str):
         validate_template(mutated(path, None, delete=True))
 
 
+def test_an_icon_named_by_a_variable_needs_no_path():
+    doc = copy.deepcopy(TEMPLATE)
+    doc["objects"][7] = {"id": "o8", "type": "icon", "x": 1, "y": 1, "w": 8, "h": 8,
+                         "icon": "{{symbol}}"}
+    assert validate_template(doc) is doc
+    doc["objects"][7]["path"] = "<svg>"
+    with pytest.raises(ValidationError, match="SVG path data"):
+        validate_template(doc)
+    doc["objects"][7] = {"id": "o8", "type": "icon", "x": 1, "y": 1, "w": 8, "h": 8,
+                         "icon": "mdi:alert"}
+    with pytest.raises(ValidationError, match="path is required"):
+        validate_template(doc)
+    doc["objects"][7]["icon"] = 5
+    with pytest.raises(ValidationError):
+        validate_template(doc)
+
+
 def test_minimal_template_is_valid():
     validate_template({"peelprint": 1, "name": "x", "media": {"width_mm": 1, "height_mm": 1}})
     with pytest.raises(ValidationError):

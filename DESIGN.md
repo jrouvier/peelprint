@@ -313,6 +313,15 @@ suits a 1-bit print head: no dithering, crisp at any size).
   centred, turned by `rotate`, and thresholded on coverage like text. `invert`
   draws it white on a black box. An icon under 18 dots across gets a warning,
   because its 2-unit strokes fall below 1.5 dots.
+- **An icon may be chosen when printing.** When `icon` holds a variable
+  (`"{{symbol}}"`) the object has no `path`: the filled-in value is looked up
+  in the library when the label is drawn (the renderer is handed the library
+  through `setIconLibrary()` or `opts.icons`, as it is handed a canvas). An
+  empty value draws nothing; an unknown name is a hard issue (`icon-missing`),
+  so a typo never prints as a blank. This is the one case that depends on the
+  library of the server that prints, which is the price of choosing by name.
+  The print form shows the icon chooser for a variable that an icon uses;
+  variables themselves stay untyped strings.
 - The MCP server has `search_icons`, and fills in `path` for an icon object
   that gives only a name, so a model never copies path data.
 - Adding the type did not change the format version: an older PeelPrint opens

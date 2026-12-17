@@ -42,7 +42,7 @@ import { createContext, substitute } from './vars.js';
 import { alphaMask, rgbaToGray, ditherGray } from './dither.js';
 import { rotateBitmap, bitmapToRGBA } from './bitmap.js';
 import { renderBarcode } from './barcode.js';
-import { ICON_GRID, MIN_ICON_PX, iconSteps, tracePath } from './icons.js';
+import { ICON_GRID, MIN_ICON_PX, iconSteps, tracePath, isVariableIcon } from './icons.js';
 
 /** `fit: "shrink"` and `"grow"` never go below this size. */
 export const MIN_FIT_SIZE_PT = 4;
@@ -60,6 +60,18 @@ let defaultFactory = null;
 export function setCanvasFactory(factory) {
   defaultFactory = factory;
   scratch = null;
+}
+
+let defaultIcons = null;
+
+/**
+ * Give render() the icon library (icons.js iconLibrary()) it looks names up
+ * in for icon objects whose icon is a `{{variable}}`. Callers may pass
+ * { icons } per render instead. Without a library such an icon is reported
+ * as icon-missing; icons that carry their own `path` never need one.
+ */
+export function setIconLibrary(library) {
+  defaultIcons = library ?? null;
 }
 
 let scratch = null; // { factory, canvas, ctx }
@@ -455,10 +467,10 @@ function drawEllipse(env, obj) {
 
 // An icon keeps its square shape: it is drawn as large as fits the box,
 // centred, and `rotate` turns it inside the box.
-function drawIcon(env, obj) {
+function drawIcon(env, obj, path) {
   const { ctx, out } = env;
   const box = pixelBox(obj, env.scale);
-  const steps = iconSteps(obj.path);
+  const steps = iconSteps(path);
   const { lw, lh } = localSize(box, obj.rotate);
   const sizePx = Math.min(lw, lh);
   const k = sizePx / ICON_GRID;
@@ -680,6 +692,7 @@ export function clipToShape(bitmap, shape, cornerRadiusPx = 0) {
  *   dpi:        printer resolution, required
  *   widthPx?, heightPx?: bitmap size in design orientation; defaults to the
  *               media size at `dpi`, rounded (model.labelPixelSize)
+ *   icons?:     icon library for icons named by a variable (see setIconLibrary)
  *   images?:    Map or plain object: asset hash -> decoded image (ImageBitmap,
  *               HTMLImageElement, canvas). See assets.js loadTemplateImages().
  *   n?:         serial counter for {{n}} (default 1)
@@ -700,7 +713,8 @@ export function clipToShape(bitmap, shape, cornerRadiusPx = 0) {
  *   warnings:   [{ code, objectId, message, key? }] with codes
  *               undefined-variable, text-overflow, font-substituted,
  *               barcode-error, barcode-too-small, barcode-unverified,
- *               image-missing, icon-too-small, unknown-object-type, object-error
+ *               image-missing, icon-missing, icon-too-small,
+ *               unknown-object-type, object-error
  *   objects:    [{ id, type, box: { x, y, w, h } (device px footprint), text?,
  *               fontSizePt?, lines?, fits?, moduleWidthPx?, modulesWide?,
  *               symbolPx?, strokePx?, sizePx? }] one per object drawn
@@ -778,7 +792,21 @@ export function renderDetailed(template, vars = {}, opts = {}) {
         }
         case 'image': info = drawImage(env, obj); break;
         case 'icon': {
-          info = drawIcon(env, obj);
+          let path = obj.path;
+          if (isVariableIcon(obj)) {
+            // Chosen when printing: the filled-in name is looked up.
+            const name = sub(obj, obj.icon).trim();
+            info = { text: name };
+            if (name === '') break; // no icon on this label
+            const library = opts.icons ?? defaultIcons;
+            const found = library ? library.get(name) : null;
+            if (!found) {
+              env.warn('icon-missing', obj, library ? `There is no icon named "${name}"` : `The icon library is not loaded, so "${name}" cannot be drawn`);
+              break;
+            }
+            path = found.path;
+          }
+          info = { ...info, ...drawIcon(env, obj, path) };
           if (info.sizePx < MIN_ICON_PX) env.warn('icon-too-small', obj, `Icon is only ${info.sizePx} dots across; fine lines may break up or vanish`);
           break;
         }

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  substitute, strftime, findTokens, resolveVariables, createContext, checkVariables,
+  substitute, strftime, findTokens, resolveVariables, createContext, checkVariables, expandLineBreaks,
 } from '../peelprint/static/js/vars.js';
 
 // Tuesday 15 December 2026, 09:05:07 local time.
@@ -173,4 +173,29 @@ test('checkVariables reports undefined tokens per object', () => {
   assert.deepEqual(r.used, ['item', 'date', 'serial']);
   assert.deepEqual(r.builtins, ['today', 'n']);
   assert.deepEqual(r.unused, []);
+});
+
+test('values: \n is a line break, \\n a literal backslash-n, other backslashes are ordinary', () => {
+  assert.equal(expandLineBreaks('12 High St\\nLeeds\\nLS1 1AA'), '12 High St\nLeeds\nLS1 1AA');
+  assert.equal(expandLineBreaks('a\\\\nb'), 'a\\nb');
+  assert.equal(expandLineBreaks('C:\\temp\\x \\N \\'), 'C:\\temp\\x \\N \\');
+  assert.equal(expandLineBreaks('a\r\nb\rc\nd'), 'a\nb\nc\nd');
+  assert.equal(expandLineBreaks('\\n\\n'), '\n\n');
+  assert.equal(expandLineBreaks(null), '');
+  assert.equal(expandLineBreaks(7), '7');
+
+  const t = {
+    variables: [{ key: 'address', default: 'Nobody\\nNowhere' }, { key: 'path', default: '' }],
+    objects: [{ id: 'a', type: 'text', text: 'To:\\n{{address}}' }, { id: 'q', type: 'qr', data: '{{address}}' }],
+  };
+  // Typed in a field or a CSV cell, and as a default.
+  assert.equal(resolveVariables(t, { address: 'Ann Lee\\n12 High St' }).values.address, 'Ann Lee\n12 High St');
+  assert.equal(resolveVariables(t, {}).values.address, 'Nobody\nNowhere');
+  // A real line break (a quoted CSV cell, a JSON string) is kept.
+  assert.equal(resolveVariables(t, { address: 'Ann Lee\r\n12 High St' }).values.address, 'Ann Lee\n12 High St');
+  assert.equal(resolveVariables(t, { path: 'C:\\\\new\\notes \\{{x}}' }).values.path, 'C:\\new\notes {{x}}');
+  // The template's own text is not touched: only values are.
+  const ctx = createContext(t, { address: 'A\\nB' });
+  assert.equal(substitute(t.objects[0].text, ctx).text, 'To:\\nA\nB');
+  assert.equal(substitute(t.objects[1].data, ctx).text, 'A\nB');
 });

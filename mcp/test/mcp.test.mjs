@@ -253,6 +253,47 @@ describe('stdio, queue only (the default)', () => {
     assert.match(icon.path, /^M13 14H11V9H13/);
     const guide = (await call(client, 'get_format_guide')).data;
     assert.ok(guide.includes('### `icon`') && guide.includes('search_icons'));
+
+    // An icon chosen per label: the name is a variable, looked up when drawn.
+    const perLabel = {
+      ...withIcon({ icon: '{{symbol}}' }), name: 'Hazard by row',
+      variables: [{ key: 'item', label: 'Item', default: '' }, { key: 'symbol', label: 'Symbol', default: 'mdi:alert' }],
+    };
+    const inkOf = async (vars) => {
+      const r = await call(client, 'preview_label', { template: perLabel, vars });
+      assert.equal(r.isError, false, JSON.stringify(r.data));
+      const b = r.data.objects.find((o) => o.id === 'o3').box_px;
+      const pic = await loadImage(Buffer.from(r.res.content.find((c) => c.type === 'image').data, 'base64'));
+      const c2 = createCanvas(pic.width, pic.height).getContext('2d');
+      c2.drawImage(pic, 0, 0);
+      const d = c2.getImageData(b.x, b.y, b.w, b.h).data;
+      let n = 0;
+      for (let i = 0; i < d.length; i += 4) n += d[i] === 0 ? 1 : 0;
+      return { n, data: r.data };
+    };
+    const byDefault = await inkOf({ item: 'Acid' });
+    assert.equal(byDefault.n, ink, 'the default names the same triangle');
+    const flame = await inkOf({ item: 'Petrol', symbol: 'Fire' });
+    assert.ok(flame.n > 0 && flame.n !== ink, 'another value draws another icon');
+    assert.deepEqual(flame.data.hard_issues, []);
+    const blank = await inkOf({ item: 'Water', symbol: '' });
+    assert.equal(blank.n, 0);
+    assert.equal(blank.data.can_print_here, true);
+    const typo = await inkOf({ item: 'Bleach', symbol: 'mdi:allert' });
+    assert.equal(typo.n, 0);
+    assert.equal(typo.data.hard_issues[0].code, 'icon-missing');
+    assert.equal(typo.data.can_print_here, false);
+
+    const stored2 = await call(client, 'save_template', { template: perLabel });
+    assert.equal(stored2.isError, false, JSON.stringify(stored2.data));
+    const kept = (await (await fetch(`${baseUrl}/api/templates/${stored2.data.slug}`)).json()).objects.find((o) => o.type === 'icon');
+    assert.deepEqual([kept.icon, kept.path], ['{{symbol}}', undefined]);
+    const perRow = await call(client, 'queue_labels', { items: [
+      { slug: stored2.data.slug, vars: { item: 'Petrol', symbol: 'fire' } },
+      { slug: stored2.data.slug, vars: { item: 'Bleach', symbol: 'nope' } },
+    ] });
+    assert.equal(perRow.data.queued, 1);
+    assert.equal(perRow.data.results[1].hard_issues[0].code, 'icon-missing');
   });
 
   test('a from-scratch template is saved and queued', async () => {

@@ -21,6 +21,42 @@ and keeps its place and size, and **White on black** inverts it.
 An icon keeps its square shape. In a box that is not square it is drawn as
 large as fits, in the middle.
 
+## An icon chosen when printing
+
+An icon can be a variable, like a piece of text: the template fixes where it
+goes and how big it is, and each label names the icon to draw. A hazard label
+can then carry a different symbol for each product, including in a
+[batch](printing.md#a-batch-from-a-spreadsheet).
+
+1. Select the icon. Under **Which icon** in the right-hand panel choose
+   **Chosen when printing (new variable)…**, or an existing variable.
+   A new variable is called `icon`, and the icon you had becomes its default,
+   so the label looks the same until you give another value. Rename it under
+   **Variables** like any other variable.
+2. Press **Print**. The print form has a field for the variable with a
+   **Choose…** button that opens the icon chooser. You can also type a name.
+
+A value is the icon's name as the chooser shows it when you point at an icon:
+`mdi:alert`, or just `alert`. Capitals, spaces and underscores are forgiven,
+so `Arrow Left` finds `arrow-left`. In a CSV batch, put the names in the
+column for that variable:
+
+```csv
+item,icon
+Bleach,alert
+Petrol,fire
+Water,
+```
+
+- **An empty value draws no icon.** That row simply has none.
+- **A name that is not in the library stops the print**, and the row is named,
+  so a typo never comes out as a blank space.
+- To go back to one fixed icon, choose **Always this icon** and pick it.
+
+Such an icon is looked up in the library of the PeelPrint server that prints
+it, so a name must exist there. A fixed icon does not depend on that: its
+outline is stored in the template.
+
 ## Choosing icons that print well
 
 - Many icons come in several versions: the plain name is solid, `-outline` is
@@ -53,6 +89,8 @@ A template keeps the icon's outline itself, not just its name:
 - `icon` records where it came from. It is only a label.
 - `invert` (optional) draws the icon white on a black box, and `rotate` turns
   it by 0, 90, 180 or 270 degrees.
+- An icon chosen when printing has a variable as its name and no `path`:
+  `"icon": "{{symbol}}"`.
 
 Because the outline travels with the template, a label looks the same on
 another PeelPrint server, and keeps looking the same after the icon library is
@@ -73,7 +111,8 @@ A path may be at most 20,000 characters. PeelPrint refuses a template whose
 
 An assistant finds icons with the `search_icons` tool and writes only the
 name (`"icon": "mdi:alert"`); the [MCP server](mcp.md) fills in the outline
-before it previews, saves or queues the label.
+before it previews, saves or queues the label. It can also make the icon a
+variable (`"icon": "{{symbol}}"`) and give a name for each label it queues.
 
 ## Licence
 

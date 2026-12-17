@@ -9,6 +9,9 @@ import { computeGeometry, marginWarnings } from '../geometry.js';
 import { parseBatch } from '../csv.js';
 import { clone } from '../model.js';
 import { bitmapToRGBA } from '../bitmap.js';
+import { findTokens } from '../vars.js';
+import { isVariableIcon } from '../icons.js';
+import { pickIcon, loadIconLibrary, iconSvg } from './icons.js';
 
 // Pasted batch data is kept for the session, per template.
 const batchText = new Map();
@@ -49,7 +52,48 @@ export function openPrintDialog(app, { queueEdit = null } = {}) {
 
   // -- single ------------------------------------------------------------
   const singlePane = h('div.print-pane', { role: 'tabpanel', id: 'print-pane-single', 'aria-labelledby': 'print-tab-single' });
+  // Variables that name an icon get the icon chooser next to their field.
+  const iconVars = new Set();
+  for (const o of template.objects ?? []) {
+    if (isVariableIcon(o)) for (const token of findTokens(o.icon)) iconVars.add(token.name);
+  }
+  const iconField = (v) => {
+    const input = h('input.input', { type: 'text', autocomplete: 'off', spellcheck: 'false', placeholder: 'mdi:alert' });
+    const glyph = h('span.icon-value-glyph', { 'aria-hidden': 'true' });
+    const show = () => {
+      loadIconLibrary().then((library) => {
+        const found = library.get(input.value);
+        clear(glyph);
+        if (found) glyph.append(iconSvg(found.path, 22));
+        glyph.classList.toggle('unknown', !found && input.value.trim() !== '');
+      }).catch(() => {});
+    };
+    const set = (value) => {
+      values[v.key] = value;
+      show();
+      schedulePreview();
+    };
+    input.value = values[v.key];
+    input.addEventListener('input', () => set(input.value));
+    const choose = h('button.btn', {
+      type: 'button', 'aria-label': `Choose an icon for ${v.label || v.key}`,
+      onclick: async () => {
+        const picked = await pickIcon({ current: input.value });
+        if (!picked) return;
+        input.value = picked.icon;
+        set(picked.icon);
+      },
+    }, icon('search'), 'Choose…');
+    show();
+    singlePane.append(field(v.label || v.key, h('div.icon-value', glyph, input, choose), {
+      hint: 'The name of an icon. Leave it empty for no icon.',
+    }));
+  };
   for (const v of variables) {
+    if (iconVars.has(v.key)) {
+      iconField(v);
+      continue;
+    }
     const multiline = String(values[v.key]).includes('\n');
     const input = multiline
       ? h('textarea.input', { rows: 3 })
@@ -67,6 +111,7 @@ export function openPrintDialog(app, { queueEdit = null } = {}) {
   if (use.usesSerial) {
     singlePane.append(field('Serial number {{n}}', numberInput(serial, (v) => { serial = v; schedulePreview(); }, { min: 0, max: 999999999, step: 1, decimals: 0 }), { inline: true }));
   }
+  if (variables.length) singlePane.append(h('p.field-hint', 'Type ', h('code', '\\n'), ' in a value to start a new line.'));
   if (!variables.length && !use.usesSerial) singlePane.append(h('p.panel-note', 'This label has no variables.'));
 
   // -- batch -------------------------------------------------------------
@@ -83,7 +128,7 @@ export function openPrintDialog(app, { queueEdit = null } = {}) {
     batch = csv.value.trim() ? parseBatch(csv.value, variables) : null;
     clear(summary);
     if (!batch) {
-      summary.append(h('p.field-hint', 'The first row names the columns. They are matched to the variables by name or label.'));
+      summary.append(h('p.field-hint', 'The first row names the columns. They are matched to the variables by name or label. Write ', h('code', '\\n'), ' in a value to start a new line.'));
     } else {
       const n = batch.records.length;
       const matched = batch.columns.filter(Boolean);

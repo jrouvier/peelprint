@@ -378,8 +378,15 @@ def _check_object(obj: Any, index: int, seen_ids: set[str]) -> None:
         check.string("fit", max_length=20)
     elif kind == "icon":
         check.string("icon", max_length=100)
-        check.string("path", required=True, max_length=MAX_ICON_PATH)
-        if not _ICON_PATH_RE.fullmatch(obj["path"]) or obj["path"].lstrip()[:1] not in ("M", "m"):
+        # An icon named by a variable ("{{symbol}}") is looked up when it
+        # prints and needs no outline of its own.
+        icon_name = obj.get("icon")
+        named_by_variable = isinstance(icon_name, str) and "{{" in icon_name
+        check.string("path", required=not named_by_variable, max_length=MAX_ICON_PATH)
+        if "path" in obj and (
+            not _ICON_PATH_RE.fullmatch(obj["path"])
+            or obj["path"].lstrip()[:1] not in ("M", "m")
+        ):
             check.fail("path", "must be SVG path data (the outline of the icon)")
     else:  # rect, line, ellipse
         check.number("stroke_mm", minimum=0, maximum=1000)

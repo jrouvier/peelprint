@@ -4,14 +4,22 @@
 
 import { h, clear, openDialog, select, toast } from './dom.js';
 import { iconLibrary, searchIcons, iconName } from '../icons.js';
+import { setIconLibrary } from '../render.js';
 
 const LIBRARY_URL = '/vendor/mdi/icons.json';
 const PAGE = 240;
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
 let libraryPromise = null;
+let loaded = null;
 
-/** The icon library, loaded once. A failed load is retried on the next call. */
+/** The icon library if it has been loaded, else null. */
+export const loadedIconLibrary = () => loaded;
+
+/**
+ * The icon library, loaded once and handed to the renderer, which needs it
+ * for icons named by a variable. A failed load is retried on the next call.
+ */
 export function loadIconLibrary() {
   if (!libraryPromise) {
     libraryPromise = fetch(LIBRARY_URL)
@@ -19,7 +27,11 @@ export function loadIconLibrary() {
         if (!r.ok) throw new Error(`the server answered ${r.status}`);
         return r.json();
       })
-      .then(iconLibrary)
+      .then((data) => {
+        loaded = iconLibrary(data);
+        setIconLibrary(loaded);
+        return loaded;
+      })
       .catch((e) => {
         libraryPromise = null;
         throw e;
@@ -43,8 +55,9 @@ export function iconSvg(path, size = 24) {
   return svg;
 }
 
-/** "mdi:alert-circle" as "alert circle". */
+/** "mdi:alert-circle" as "alert circle"; a "{{variable}}" stays as written. */
 export function iconLabel(name) {
+  if (String(name ?? '').includes('{{')) return String(name);
   return String(name ?? '').replace(/^[a-z0-9]+:/, '').replace(/-/g, ' ');
 }
 

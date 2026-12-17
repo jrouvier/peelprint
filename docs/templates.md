@@ -63,8 +63,9 @@ top-left corner of the label as you read it.
 
 ## Variables
 
-Variables can be used in a text object's `text` and in the `data` of barcodes
-and QR codes.
+Variables can be used in a text object's `text`, in the `data` of barcodes
+and QR codes, and as the name of an icon (`"icon": "{{symbol}}"`), which is
+then chosen for each label: see [Icons](icons.md#an-icon-chosen-when-printing).
 
 | Write | Prints |
 |---|---|
@@ -80,6 +81,11 @@ and QR codes.
   `_`. Spaces inside the braces are ignored.
 - Dates and times are those of the browser that prints.
 - A variable's `default` may itself use the built-ins, as `date` does above.
+- **Line breaks in a value.** The two characters `\n` in a value or a default
+  start a new line, so an address fits in one field or one spreadsheet cell:
+  `12 High St\nLeeds\nLS1 1AA`. Write `\\n` for a real backslash followed by
+  n. No other backslash is special in a value (`C:\temp` is left alone), and
+  this applies to values only, not to the text typed on the label itself.
 - **The backslash is special only directly before `{{`.** Anywhere else it is
   an ordinary character, and a single `{` or `}` needs no escape. To print a
   backslash followed by a variable's value, double it: `\\{{dir}}`.

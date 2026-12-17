@@ -617,3 +617,10 @@ div.media-picker { display: flex; flex-direction: column; max-height: min(70vh, 
 .media-star[aria-pressed="true"] { color: var(--overlay); }
 .media-star:hover { background: var(--line); color: var(--ink); }
 @media (hover: none) { .media-star { opacity: 1; } }
+
+/* An icon chosen when printing: the value field in the print form */
+.icon-value { display: flex; align-items: center; gap: 6px; }
+.icon-value .input { flex: 1; min-width: 0; }
+.icon-value-glyph { flex: none; width: 34px; height: 34px; display: flex; align-items: center; justify-content: center; border: 1px solid var(--line); border-radius: var(--radius); background: var(--paper); color: #000; }
+.icon-value-glyph.unknown { border-color: var(--warn); }
+.icon-about .field-hint { margin: 0; }

@@ -18,7 +18,7 @@
 // * `media.width_mm` / `media.height_mm` are the design-orientation size.
 //   `orientation` is descriptive metadata kept in step by setOrientation().
 
-import { pathProblem } from './icons.js';
+import { pathProblem, isVariableIcon } from './icons.js';
 
 export const FORMAT_VERSION = 1;
 
@@ -358,9 +358,12 @@ export const OBJECT_SCHEMA = {
   icon: {
     ...BOX,
     // Where the picture came from ("mdi:alert"); only a label for people.
+    // With a variable in it ("{{symbol}}") the icon is chosen when printing:
+    // the value is looked up in the icon library and `path` is not used.
     icon: str({ default: '' }),
     // The picture itself: SVG path data on a 24 x 24 grid, filled black.
-    path: str({ required: true, minLength: 1 }),
+    // Required unless `icon` holds a variable (validateTemplate checks that).
+    path: str({ minLength: 1 }),
     invert: bool({ default: false }),
   },
   rect: {
@@ -788,6 +791,9 @@ export function validateTemplate(template) {
         }
       } else {
         checkRecord(obj, schema, path, errors, unknownKeys);
+        if (obj.type === 'icon' && obj.path === undefined && !isVariableIcon(obj)) {
+          errors.push({ path: `${path}.path`, code: 'required', message: `${path}.path is required (the outline of the icon), unless icon holds a {{variable}}` });
+        }
         if (obj.type === 'icon' && typeof obj.path === 'string' && obj.path !== '') {
           const problem = pathProblem(obj.path);
           if (problem) errors.push({ path: `${path}.path`, code: 'path', message: `${path}.path is not an icon outline: ${problem}` });

@@ -83,7 +83,9 @@ These are non-goals for version 1:
 ## Quick start
 
 You need Python 3.11 or newer and a printer reachable over IPP, which usually
-means a CUPS queue. PeelPrint is not published to PyPI yet, so install it from
+means a CUPS queue on Linux or a Mac
+([where the printer can be plugged in](docs/install.md#where-the-printer-can-be-plugged-in),
+including what to do on Windows). PeelPrint is not published to PyPI yet, so install it from
 a checkout or a git URL:
 
 ```sh

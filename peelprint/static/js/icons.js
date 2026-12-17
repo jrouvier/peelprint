@@ -246,6 +246,20 @@ export function tracePath(ctx, ops, scale = 1, dx = 0, dy = 0) {
 
 // ------------------------------------------------------------- library ---
 
+/**
+ * True when an icon object's picture is chosen at print time: its `icon`
+ * holds a `{{variable}}`, which is filled in and looked up in the library.
+ * Such an object needs no `path`. (No icon name contains "{{".)
+ */
+export function isVariableIcon(obj) {
+  return Boolean(obj) && obj.type === 'icon' && typeof obj.icon === 'string' && obj.icon.includes('{{');
+}
+
+/** True when some icon object of the template is chosen at print time. */
+export function hasVariableIcons(template) {
+  return Array.isArray(template?.objects) && template.objects.some(isVariableIcon);
+}
+
 /** The `icon` name of a library entry: "mdi:alert". */
 export const iconName = (set, name) => `${set}:${name}`;
 
@@ -253,7 +267,7 @@ export const iconName = (set, name) => `${set}:${name}`;
  * Index a library file (vendor/mdi/icons.json): { set, name, version, tags,
  * icons: [[name, path, aliases, tagIndexes]] }.
  * Returns { set, title, version, tags, icons: [{ name, path, aliases, tags }],
- * get(name) } where get() takes "alert" or "mdi:alert".
+ * get(name) } where get() takes "alert", "mdi:alert" or "Alert".
  */
 export function iconLibrary(data) {
   const set = String(data.set);
@@ -262,8 +276,10 @@ export function iconLibrary(data) {
   const prefix = `${set}:`;
   return {
     set, title: String(data.name ?? set), version: String(data.version ?? ''), tags: data.tags ?? [], icons,
+    // Forgiving about how a person types it: "Alert Circle", "alert_circle"
+    // and "mdi:alert-circle" are the same icon.
     get(name) {
-      const key = String(name ?? '');
+      const key = String(name ?? '').trim().toLowerCase().replace(/[\s_]+/g, '-');
       return byName.get(key.startsWith(prefix) ? key.slice(prefix.length) : key) ?? null;
     },
   };
@@ -311,7 +327,7 @@ export function fillIconPaths(template, library) {
   if (!template || !Array.isArray(template.objects)) return { template, unknown };
   let changed = false;
   const objects = template.objects.map((o) => {
-    if (!o || o.type !== 'icon' || (typeof o.path === 'string' && o.path !== '')) return o;
+    if (!o || o.type !== 'icon' || isVariableIcon(o) || (typeof o.path === 'string' && o.path !== '')) return o;
     const found = typeof o.icon === 'string' ? library.get(o.icon) : null;
     if (!found) {
       unknown.push(String(o.icon ?? ''));

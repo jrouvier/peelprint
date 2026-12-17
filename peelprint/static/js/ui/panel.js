@@ -12,7 +12,7 @@ import {
 import { TOOLS, describeObject } from './rail.js';
 import { toast } from './dom.js';
 import { iconSvg, iconLabel } from './icons.js';
-import { pathProblem } from '../icons.js';
+import { pathProblem, isVariableIcon } from '../icons.js';
 
 const FIT_LABEL = { none: 'Fixed size', shrink: 'Shrink to fit', grow: 'Fill the box' };
 const IMAGE_FIT_LABEL = { contain: 'Fit inside', cover: 'Fill and crop', stretch: 'Stretch' };
@@ -53,7 +53,7 @@ export function mountPanel(app) {
     const sel = ed.selected();
     if (sel.length === 1) {
       const o = sel[0];
-      return `one:${o.id}:${o.type}:${o.symbology ?? ''}:${o.font ?? ''}:${o.fit ?? ''}:${o.dither ?? ''}:${o.asset ?? ''}:${o.icon ?? ''}:${typeof o.path === 'string' ? o.path.length : ''}:${ed.canEdit}`;
+      return `one:${o.id}:${o.type}:${o.symbology ?? ''}:${o.font ?? ''}:${o.fit ?? ''}:${o.dither ?? ''}:${o.asset ?? ''}:${o.icon ?? ''}:${typeof o.path === 'string' ? o.path.length : ''}:${o.type === 'icon' ? (t.variables ?? []).map((v) => v.key).join(',') : ''}:${ed.canEdit}`;
     }
     if (sel.length > 1) return `many:${sel.map((o) => o.id).join(',')}:${ed.canEdit}`;
     const use = app.variableUse();
@@ -265,19 +265,60 @@ export function mountPanel(app) {
         thresholdRow,
         toggle(id, 'invert', 'Invert')));
     } else if (o.type === 'icon') {
-      const drawable = typeof o.path === 'string' && !pathProblem(o.path);
+      const byVariable = isVariableIcon(o);
+      const drawable = !byVariable && typeof o.path === 'string' && !pathProblem(o.path);
+      // Which icon: this one, or one named by a variable when printing.
+      const variables = app.template.variables ?? [];
+      const named = byVariable ? /^\{\{\s*([A-Za-z_][A-Za-z0-9_]*)\s*\}\}$/.exec(o.icon)?.[1] : null;
+      const sourceValue = !byVariable ? 'fixed' : (named && variables.some((v) => v.key === named) ? `var:${named}` : 'custom');
+      const source = select([
+        ['fixed', 'Always this icon'],
+        ...variables.map((v) => [`var:${v.key}`, `Chosen when printing: {{${v.key}}}`]),
+        ...(sourceValue === 'custom' ? [['custom', `Chosen when printing: ${o.icon}`]] : []),
+        ['new', 'Chosen when printing (new variable)…'],
+      ], sourceValue, (v) => {
+        if (v === 'fixed') {
+          // A fixed icon needs its outline, so one has to be chosen.
+          app.replaceIcon(id).then(() => schedule(true));
+          return;
+        }
+        if (v === 'custom') return;
+        ed.edit((tt) => {
+          let key = v.slice(4);
+          if (v === 'new') {
+            const taken = new Set((tt.variables ?? []).map((x) => x.key));
+            key = 'icon';
+            for (let n = 2; taken.has(key); n++) key = `icon${n}`;
+            // The icon shown now becomes the default, so nothing changes on the label.
+            tt.variables = [...(tt.variables ?? []), { key, label: 'Icon', default: byVariable ? '' : (o.icon ?? '') }];
+          }
+          const obj = tt.objects.find((x) => x.id === id);
+          obj.icon = `{{${key}}}`;
+          delete obj.path;
+        });
+      }, { disabled: disabled(), dataset: { fkey: `${id}.iconsource` } });
       root.append(section(null,
-        h('div.image-row',
-          h('div.thumb.thumb-icon', drawable ? iconSvg(o.path, 40) : icon('help', 20)),
-          h('div.icon-about',
-            h('span.icon-name', o.icon ? iconLabel(o.icon) : 'Custom outline'),
-            h('button.btn', { type: 'button', disabled: disabled(), onclick: () => app.replaceIcon(id) }, icon('search'), 'Change…'))),
+        byVariable
+          ? h('div.image-row',
+            h('div.thumb.thumb-icon', icon('braces', 20)),
+            h('div.icon-about', h('span.icon-name', iconLabel(o.icon)),
+              h('span.field-hint', 'Filled in when printing with a name such as mdi:alert. Its default is under Variables.')))
+          : h('div.image-row',
+            h('div.thumb.thumb-icon', drawable ? iconSvg(o.path, 40) : icon('help', 20)),
+            h('div.icon-about',
+              h('span.icon-name', o.icon ? iconLabel(o.icon) : 'Custom outline'),
+              h('button.btn', { type: 'button', disabled: disabled(), onclick: () => app.replaceIcon(id) }, icon('search'), 'Change…'))),
+        field('Which icon', source),
         toggle(id, 'invert', 'White on black'),
         info));
       refreshers.push(() => {
         const r = ed.renderInfo(id);
-        info.hidden = !(r && r.sizePx);
-        if (r && r.sizePx) info.textContent = `Drawn ${fmtMm(pxToMm(r.sizePx, app.geo.dpi))} mm (${r.sizePx} dots) across. An icon keeps its square shape inside the box.`;
+        const show = r && (r.sizePx || (byVariable && r.text !== undefined));
+        info.hidden = !show;
+        if (!show) return;
+        info.textContent = r.sizePx
+          ? `${byVariable ? `Showing “${r.text}”. ` : ''}Drawn ${fmtMm(pxToMm(r.sizePx, app.geo.dpi))} mm (${r.sizePx} dots) across. An icon keeps its square shape inside the box.`
+          : (r.text ? `There is no icon named “${r.text}”.` : 'No value yet, so no icon is drawn.');
       });
     } else if (o.type === 'rect' || o.type === 'ellipse' || o.type === 'line') {
       root.append(section(null,
@@ -389,6 +430,7 @@ export function mountPanel(app) {
           tt.objects = tt.objects.map((o) => {
             if (typeof o.text === 'string') return { ...o, text: o.text.replace(re, `{{${k}}}`) };
             if (typeof o.data === 'string') return { ...o, data: o.data.replace(re, `{{${k}}}`) };
+            if (o.type === 'icon' && typeof o.icon === 'string') return { ...o, icon: o.icon.replace(re, `{{${k}}}`) };
             return o;
           });
         });

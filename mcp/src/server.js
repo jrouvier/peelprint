@@ -100,7 +100,7 @@ export async function createServer({ client, allowPrint = false }) {
    */
   async function withIconPaths(template) {
     const objects = Array.isArray(template?.objects) ? template.objects : [];
-    if (!objects.some((o) => o?.type === 'icon' && !(typeof o.path === 'string' && o.path !== ''))) return template;
+    if (!objects.some((o) => o?.type === 'icon' && !core.icons.isVariableIcon(o) && !(typeof o.path === 'string' && o.path !== ''))) return template;
     const library = await core.iconLibrary();
     const { template: filled, unknown } = core.icons.fillIconPaths(template, library);
     if (unknown.length) {

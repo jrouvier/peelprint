@@ -621,6 +621,7 @@ class App extends EventTarget {
     const now = this.editor.object(id);
     const picked = await pickIcon({ current: now?.icon ?? '', title: 'Change the icon' });
     if (picked && this.editor.canEdit) this.editor.update(picked, { ids: [id] });
+    return Boolean(picked);
   }
 
   async replaceImage(id) {

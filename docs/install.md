@@ -4,6 +4,60 @@ You need Python 3.11 or newer and a printer reachable over IPP, which usually
 means a CUPS queue. The examples use `cups-host` for the machine that runs
 CUPS; use `localhost` if that is the same machine.
 
+## Where the printer can be plugged in
+
+PeelPrint sends labels over IPP. It needs something that answers IPP for the
+printer: a CUPS queue, or the printer itself. The people who design and print
+labels only need a browser, on any system, so this is about the one machine
+the printer is attached to.
+
+| The printer is attached to | Does it work? |
+|---|---|
+| Linux (a home server, a container, a Raspberry Pi) | Yes. This is what PeelPrint is built for and tested on. |
+| A Mac | It should. macOS prints through CUPS, so every printer you add is already a CUPS queue. Not tested yet. |
+| Windows | Not directly. CUPS does not run on Windows. See below. |
+| The network, and it speaks IPP itself | It should, with no CUPS at all. Not tested yet. |
+
+### Linux
+
+Install CUPS and the printer's driver, add the printer to CUPS, then follow
+one of the recipes below.
+
+### Mac
+
+Add the printer in System Settings, with the manufacturer's driver, and print
+a test page from any app. The printer is then a CUPS queue on that Mac.
+`lpstat -p` lists the queue names, and the queue is at
+`ipp://localhost:631/printers/<queue-name>`. Install PeelPrint on the Mac with
+recipe 1, and `peelprint discover` will find it.
+
+CUPS on a Mac answers only the Mac itself. To run PeelPrint on another
+machine, turn on Printer Sharing for that printer in System Settings first,
+and use the Mac's name in place of `cups-host`.
+
+### Windows
+
+Windows does not print through CUPS, and PeelPrint cannot send jobs to the
+Windows print system. Use one of these instead:
+
+- **Move the printer to a small Linux machine.** A Raspberry Pi with the
+  printer plugged in runs CUPS and PeelPrint, and everyone opens the page from
+  their Windows browser. See recipe 4.
+- **Use a printer that speaks IPP itself**, as described next.
+
+CUPS inside WSL can be made to work by passing the USB printer through to it,
+but it is fiddly and not a setup this project tests or supports.
+
+### A printer that speaks IPP itself
+
+A network printer sold as driverless, AirPrint or IPP Everywhere answers IPP
+directly, and PeelPrint can print to it without CUPS. Give its address as the
+printer's `uri` ([Configuration](configuration.md)) and choose PWG raster as
+the [print format](printers.md#print-format-pdf-or-pwg-raster). Most USB label
+printers do not do this and need a CUPS queue in front of them.
+Check it with the calibration label and the pixel pattern
+([Printer setup](printers.md#calibration)).
+
 ## 1. pipx, on the same host as CUPS
 
 PeelPrint is not published to PyPI yet, so install it from a checkout or a git

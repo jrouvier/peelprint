@@ -274,12 +274,27 @@ export function findTokens(text) {
 }
 
 /**
+ * Line breaks in a variable's value. A value often has to fit on one line (a
+ * cell of a spreadsheet, a field of the print form), so the two characters
+ * `\n` stand for a line break: "12 High St\nLeeds" prints on two lines.
+ * `\\n` is a literal backslash followed by n. No other backslash is special,
+ * so "C:\temp" stays as it is. Real line breaks are kept, with CRLF and a
+ * lone CR turned into LF.
+ */
+export function expandLineBreaks(value) {
+  return String(value ?? '')
+    .replace(/\r\n?/g, '\n')
+    .replace(/\\(\\n|n)/g, (m) => (m === '\\n' ? '\n' : '\\n'));
+}
+
+/**
  * Work out the value of every template variable for one label.
  *
  * `values` holds what the user typed or one CSV row, keyed by variable key.
  * A variable with no entry takes its `default`. Each value is then itself
  * substituted, but with built-ins only, so a default of "{{today}}" becomes
- * the date while values can never refer to each other (no cycles). Keys in
+ * the date while values can never refer to each other (no cycles). `\n` in a
+ * value or a default is a line break (expandLineBreaks). Keys in
  * `values` that the template does not declare are ignored: per §4 only
  * template variables and built-ins are defined.
  *
@@ -295,7 +310,7 @@ export function resolveVariables(template, values = {}, opts = {}) {
     if (!v || typeof v.key !== 'string' || BUILTIN_VARIABLES.includes(v.key)) continue;
     const given = values != null && Object.prototype.hasOwnProperty.call(values, v.key) ? values[v.key] : undefined;
     const raw = given === undefined || given === null ? (v.default ?? '') : given;
-    const r = substitute(String(raw), inner);
+    const r = substitute(expandLineBreaks(raw), inner);
     resolved[v.key] = r.text;
     for (const k of r.undefined) if (!missing.includes(k)) missing.push(k);
   }
@@ -303,7 +318,7 @@ export function resolveVariables(template, values = {}, opts = {}) {
 }
 
 /** Object fields that take variables, per object type. */
-export const SUBSTITUTED_FIELDS = { text: ['text'], barcode: ['data'], qr: ['data'] };
+export const SUBSTITUTED_FIELDS = { text: ['text'], barcode: ['data'], qr: ['data'], icon: ['icon'] };
 
 /**
  * Build the substitution context for one label: resolves the template's

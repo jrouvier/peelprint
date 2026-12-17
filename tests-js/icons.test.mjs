@@ -3,9 +3,13 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
-  parsePath, pathProblem, tracePath, iconSteps, iconLibrary, searchIcons, fillIconPaths, MAX_ICON_PATH, ICON_GRID,
+  parsePath, pathProblem, tracePath, iconSteps, iconLibrary, searchIcons, fillIconPaths, isVariableIcon, hasVariableIcons,
+  MAX_ICON_PATH, ICON_GRID,
 } from '../peelprint/static/js/icons.js';
 import { validateTemplate, newObject, newTemplate, OBJECT_TYPES } from '../peelprint/static/js/model.js';
+import { checkVariables } from '../peelprint/static/js/vars.js';
+import { renderDetailed, setIconLibrary } from '../peelprint/static/js/render.js';
+import { labelIssues } from '../peelprint/static/js/preflight.js';
 
 const library = iconLibrary(JSON.parse(readFileSync(new URL('../peelprint/static/vendor/mdi/icons.json', import.meta.url), 'utf8')));
 const round = (ops) => ops.map((op) => op.map((v) => (typeof v === 'number' ? Math.round(v * 1000) / 1000 : v)));
@@ -145,4 +149,77 @@ test('model: an icon object needs path data it can draw', () => {
   const [err] = validateTemplate(t).errors;
   assert.deepEqual([err.path, err.code], ['objects[0].path', 'path']);
   assert.match(err.message, /not an icon outline: a number is missing at character 8/);
+});
+
+// A canvas that records the path it is asked to fill and hands back blank pixels.
+function recordingCanvas() {
+  const calls = [];
+  const canvas = { width: 1, height: 1 };
+  const noop = () => {};
+  canvas.ctx = {
+    canvas, calls,
+    createImageData: (w, h) => ({ width: w, height: h, data: new Uint8ClampedArray(w * h * 4) }),
+    getImageData: (x, y, w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }),
+    save: noop, restore: noop, setTransform: noop, clearRect: noop, beginPath: noop, rect: noop, clip: noop, closePath: noop,
+    bezierCurveTo: noop, quadraticCurveTo: noop, lineTo: noop,
+    moveTo: (x, y) => calls.push(['moveTo', x, y]),
+    fill: () => calls.push(['fill']),
+  };
+  canvas.getContext = () => canvas.ctx;
+  return canvas;
+}
+
+test('an icon named by a variable is looked up when the label is drawn', () => {
+  const t = {
+    ...newTemplate(),
+    variables: [{ key: 'symbol', label: 'Symbol', default: 'mdi:alert' }],
+    objects: [{ id: 'i', type: 'icon', x: 2, y: 2, w: 10, h: 10, icon: '{{symbol}}' }],
+  };
+  assert.equal(isVariableIcon(t.objects[0]), true);
+  assert.equal(hasVariableIcons(t), true);
+  assert.equal(isVariableIcon({ type: 'icon', icon: 'mdi:alert', path: 'M0 0' }), false);
+  assert.equal(isVariableIcon({ type: 'text', text: '{{symbol}}', icon: '{{symbol}}' }), false);
+  // No path is needed, and the variable counts as used.
+  assert.deepEqual(validateTemplate(t).errors, []);
+  assert.deepEqual(checkVariables(t).used, ['symbol']);
+  assert.deepEqual(checkVariables(t).unused, []);
+  // A path that is there must still be path data.
+  assert.deepEqual(validateTemplate({ ...t, objects: [{ ...t.objects[0], path: 'nope' }] }).errors.map((e) => e.code), ['path']);
+
+  const draw = (vars, opts = {}) => {
+    const canvas = recordingCanvas();
+    const r = renderDetailed(t, vars, { dpi: 254, canvas, imageData: false, ...opts });
+    return { r, fills: canvas.ctx.calls.filter((c) => c[0] === 'fill').length, first: canvas.ctx.calls.find((c) => c[0] === 'moveTo') };
+  };
+  // 10 mm at 254 dpi is 100 px, so the 24-unit grid is scaled by 100 / 24.
+  const at = (name) => {
+    const [, x, y] = parsePath(library.get(name).path)[0];
+    return ['moveTo', x * (100 / 24), y * (100 / 24)]; // in the box's own frame
+  };
+  const byDefault = draw({}, { icons: library });
+  assert.deepEqual(byDefault.r.warnings, []);
+  assert.equal(byDefault.fills, 1);
+  assert.deepEqual(byDefault.first, at('alert'));
+  assert.deepEqual([byDefault.r.objects[0].text, byDefault.r.objects[0].sizePx], ['mdi:alert', 100]);
+  // The value may be written loosely.
+  for (const value of ['recycle', 'mdi:recycle', ' Recycle ']) assert.deepEqual(draw({ symbol: value }, { icons: library }).first, at('recycle'), value);
+  assert.deepEqual(draw({ symbol: 'Arrow Left' }, { icons: library }).first, at('arrow-left'));
+
+  // An empty value draws nothing and is not a problem.
+  const empty = draw({ symbol: '' }, { icons: library });
+  assert.deepEqual([empty.fills, empty.r.warnings], [0, []]);
+  // An unknown name, or no library, must not print.
+  const unknown = draw({ symbol: 'no-such-icon' }, { icons: library });
+  assert.equal(unknown.fills, 0);
+  assert.deepEqual(unknown.r.warnings.map((w) => [w.code, w.objectId]), [['icon-missing', 'i']]);
+  assert.match(unknown.r.warnings[0].message, /no icon named "no-such-icon"/);
+  assert.deepEqual(labelIssues(t, unknown.r).map((i) => [i.hard, i.code]), [[true, 'icon-missing']]);
+  setIconLibrary(null);
+  assert.match(draw({}).r.warnings[0].message, /library is not loaded/);
+  // setIconLibrary() makes the library the default.
+  setIconLibrary(library);
+  assert.deepEqual(draw({}).r.warnings, []);
+  setIconLibrary(null);
+  // fillIconPaths leaves such an object alone.
+  assert.deepEqual(fillIconPaths(t, library), { template: t, unknown: [] });
 });

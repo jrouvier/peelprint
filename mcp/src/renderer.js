@@ -217,6 +217,8 @@ export async function renderLabel(core, assets, template, { vars = {}, n = 1, pr
   const { geometry, preflight, render } = core;
   const geo = geometry.computeGeometry(template, printer);
   const images = await assets.prepare(template, core);
+  // Icons named by a variable are looked up in the bundled library when drawn.
+  if (core.icons.hasVariableIcons(template)) render.setIconLibrary(await core.iconLibrary());
   const opts = { dpi: geo.dpi, widthPx: geo.widthPx ?? undefined, heightPx: geo.heightPx ?? undefined, images, n, imageData: false };
   const result = render.renderDetailed(template, vars, opts);
   const issues = preflight.labelIssues(template, result, { failedFonts: failedFacesFor(core, template) });
