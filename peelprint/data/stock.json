@@ -257,6 +257,246 @@
       ]
     },
     {
+      "id": "dymo-30251",
+      "vendor": "DYMO",
+      "part": "30251",
+      "name": "Address",
+      "size": "1-1/8″ × 3-1/2″",
+      "width_mm": 28.57,
+      "height_mm": 88.9,
+      "length": "fixed",
+      "shape": "rect",
+      "match_sizes": [
+        [27.86, 88.9]
+      ]
+    },
+    {
+      "id": "dymo-30340",
+      "vendor": "DYMO",
+      "part": "30340",
+      "name": "Address",
+      "size": "1-1/8″ × 3-1/2″",
+      "width_mm": 28.57,
+      "height_mm": 88.9,
+      "length": "fixed",
+      "shape": "rect",
+      "match_sizes": [
+        [27.86, 88.9]
+      ]
+    },
+    {
+      "id": "dymo-30254",
+      "vendor": "DYMO",
+      "part": "30254",
+      "name": "Address Clear",
+      "size": "1-1/8″ × 3-1/2″",
+      "width_mm": 28.57,
+      "height_mm": 88.9,
+      "length": "fixed",
+      "shape": "rect",
+      "match_sizes": [
+        [27.86, 88.9]
+      ]
+    },
+    {
+      "id": "dymo-30578",
+      "vendor": "DYMO",
+      "part": "30578",
+      "name": "Return Address",
+      "size": "3/4″ × 2″",
+      "width_mm": 19.05,
+      "height_mm": 50.8,
+      "length": "fixed",
+      "shape": "rect"
+    },
+    {
+      "id": "dymo-1763982",
+      "vendor": "DYMO",
+      "part": "1763982",
+      "name": "Large Shipping",
+      "size": "2-5/16″ × 4″",
+      "width_mm": 58.74,
+      "height_mm": 101.6,
+      "length": "fixed",
+      "shape": "rect"
+    },
+    {
+      "id": "dymo-1933088",
+      "vendor": "DYMO",
+      "part": "1933088",
+      "name": "Large Shipping (Durable)",
+      "size": "2-5/16″ × 4″",
+      "width_mm": 58.74,
+      "height_mm": 101.6,
+      "length": "fixed",
+      "shape": "rect"
+    },
+    {
+      "id": "dymo-1933086",
+      "vendor": "DYMO",
+      "part": "1933086",
+      "name": "Extra Large Shipping (Durable)",
+      "size": "4″ × 6″",
+      "width_mm": 101.6,
+      "height_mm": 152.4,
+      "length": "fixed",
+      "shape": "rect"
+    },
+    {
+      "id": "dymo-1933087",
+      "vendor": "DYMO",
+      "part": "1933087",
+      "name": "Lever Arch / Confirmation (Durable)",
+      "size": "2-5/16″ × 7-1/2″",
+      "width_mm": 58.74,
+      "height_mm": 190.5,
+      "length": "fixed",
+      "shape": "rect"
+    },
+    {
+      "id": "dymo-30857",
+      "vendor": "DYMO",
+      "part": "30857",
+      "name": "Name Badge",
+      "size": "2-1/4″ × 4″",
+      "width_mm": 57.15,
+      "height_mm": 101.6,
+      "length": "fixed",
+      "shape": "rect"
+    },
+    {
+      "id": "dymo-30911",
+      "vendor": "DYMO",
+      "part": "30911",
+      "name": "Time Expiring Name Badge",
+      "size": "2-1/4″ × 4″",
+      "width_mm": 57.15,
+      "height_mm": 101.6,
+      "length": "fixed",
+      "shape": "rect"
+    },
+    {
+      "id": "dymo-30856",
+      "vendor": "DYMO",
+      "part": "30856",
+      "name": "Name Badge Non-Adhesive",
+      "size": "2-7/16″ × 4-3/16″",
+      "width_mm": 61.91,
+      "height_mm": 106.36,
+      "length": "fixed",
+      "shape": "rect",
+      "note": "The CUPS DYMO driver lists a 61.89 × 102.87 mm page, which is taken to be this card: the width agrees and no other stock is close.",
+      "match_sizes": [
+        [61.89, 102.87]
+      ]
+    },
+    {
+      "id": "dymo-30326",
+      "vendor": "DYMO",
+      "part": "30326",
+      "name": "Video Top",
+      "size": "1-4/5″ × 3-1/10″",
+      "width_mm": 45.72,
+      "height_mm": 78.74,
+      "length": "fixed",
+      "shape": "rect",
+      "match_sizes": [
+        [46.06, 77.81]
+      ]
+    },
+    {
+      "id": "dymo-30370",
+      "vendor": "DYMO",
+      "part": "30370",
+      "name": "Removable",
+      "size": "2″ × 2-5/16″",
+      "width_mm": 50.8,
+      "height_mm": 58.74,
+      "length": "fixed",
+      "shape": "rect",
+      "match_sizes": [
+        [50.8, 59.52]
+      ]
+    },
+    {
+      "id": "dymo-1933081",
+      "vendor": "DYMO",
+      "part": "1933081",
+      "name": "Shelving",
+      "size": "1″ × 3-1/2″",
+      "width_mm": 25.4,
+      "height_mm": 88.9,
+      "length": "fixed",
+      "shape": "rect"
+    },
+    {
+      "id": "dymo-1976411",
+      "vendor": "DYMO",
+      "part": "1976411",
+      "name": "Small (Durable)",
+      "size": "1″ × 2-1/8″",
+      "width_mm": 25.4,
+      "height_mm": 53.97,
+      "length": "fixed",
+      "shape": "rect"
+    },
+    {
+      "id": "dymo-1933084",
+      "vendor": "DYMO",
+      "part": "1933084",
+      "name": "Medium (Durable)",
+      "size": "2-1/4″ × 1-1/4″",
+      "width_mm": 57.15,
+      "height_mm": 31.75,
+      "length": "fixed",
+      "shape": "rect"
+    },
+    {
+      "id": "dymo-1933083",
+      "vendor": "DYMO",
+      "part": "1933083",
+      "name": "Square (Durable)",
+      "size": "1″ × 1″",
+      "width_mm": 25.4,
+      "height_mm": 25.4,
+      "length": "fixed",
+      "shape": "rect"
+    },
+    {
+      "id": "dymo-1933085",
+      "vendor": "DYMO",
+      "part": "1933085",
+      "name": "Barcode / DYMO File (Durable)",
+      "size": "3/4″ × 2-1/2″",
+      "width_mm": 19.05,
+      "height_mm": 63.5,
+      "length": "fixed",
+      "shape": "rect"
+    },
+    {
+      "id": "dymo-30373",
+      "vendor": "DYMO",
+      "part": "30373",
+      "name": "Price Tag",
+      "size": "15/16″ × 7/8″",
+      "width_mm": 23.81,
+      "height_mm": 22.22,
+      "length": "fixed",
+      "shape": "rect",
+      "note": "Size as published; the page a driver reports for this stock has not been identified."
+    },
+    {
+      "id": "dymo-30270",
+      "vendor": "DYMO",
+      "part": "30270",
+      "name": "Continuous Non-Adhesive",
+      "size": "2-1/4″ × 300 ft",
+      "width_mm": 57.15,
+      "height_mm": null,
+      "length": "auto",
+      "shape": "rect"
+    },
+    {
       "id": "brother-dk-1201",
       "vendor": "Brother",
       "part": "DK-1201",

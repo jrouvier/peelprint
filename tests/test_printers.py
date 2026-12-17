@@ -70,7 +70,10 @@ def test_catalog_file_is_well_formed():
 def test_catalog_contains_the_seed_stock(catalog):
     for part in ("30252", "30256", "30321", "30323", "30324", "30327", "30330", "30332",
                  "30334", "30336", "30346", "30347", "30364", "30374", "30383", "30320",
-                 "99010", "99012", "99014", "1744907", "s0722550"):
+                 "99010", "99012", "99014", "1744907", "s0722550",
+                 "30251", "30340", "30254", "30578", "1763982", "1933088", "1933086", "1933087",
+                 "30857", "30911", "30856", "30326", "30370", "1933081", "1976411", "1933084",
+                 "1933083", "1933085", "30373", "30270"):
         assert catalog.get(f"dymo-{part}") is not None, part
     for part in ("1201", "1202", "1203", "1204", "1208", "1209", "1221", "2205", "2210", "2251"):
         assert catalog.get(f"brother-dk-{part}") is not None, part
@@ -100,7 +103,8 @@ def test_match_tolerance_is_half_a_millimetre(catalog):
 def test_match_uses_driver_reported_sizes(catalog):
     """CUPS reports the 30252 as 27.86 mm wide, more than 0.5 mm off its nominal size."""
     ids = [entry["id"] for entry in catalog.match(27.86, 88.9, "DYMO LabelWriter 450 Turbo")]
-    assert ids == ["dymo-30252", "dymo-30320", "dymo-99010"]
+    assert ids == ["dymo-30252", "dymo-30320", "dymo-30251", "dymo-30340", "dymo-30254",
+                   "dymo-99010"]
 
 
 def test_match_prefers_the_printers_own_vendor(catalog):
@@ -108,6 +112,7 @@ def test_match_prefers_the_printers_own_vendor(catalog):
     assert [e["id"] for e in catalog.match(25.4, 25.4, "Zebra ZD420")] == [
         "generic-1x1",
         "dymo-30332",
+        "dymo-1933083",
     ]
     # Without a hint, catalog order decides.
     assert catalog.match(25.4, 25.4)[0]["id"] == "dymo-30332"
@@ -176,7 +181,7 @@ def test_dymo_media_are_matched_and_measured(dymo):
         "height_mm": 88.9,
         "name": "DYMO 30252 Address 1-1/8″ × 3-1/2″",
         "stock": "dymo-30252",
-        "stock_also": ["dymo-30320", "dymo-99010"],
+        "stock_also": ["dymo-30320", "dymo-30251", "dymo-30340", "dymo-30254", "dymo-99010"],
         # From media-col-database, in millimetres.
         "margins_mm": {"top": 5.84, "right": 1.02, "bottom": 1.52, "left": 1.52},
         "width_px": 329,
@@ -186,7 +191,7 @@ def test_dymo_media_are_matched_and_measured(dymo):
     assert media["custom_54.02x100.84mm_54.02x100.84mm"]["stock"] == "dymo-30323"
     assert media["oe_business-card_2x3.5in"]["stock"] == "dymo-30374"
     assert media["custom_1x1in_1x1in"]["stock"] == "dymo-30332"
-    assert media["custom_1x1in_1x1in"]["stock_also"] == ["generic-1x1"]
+    assert media["custom_1x1in_1x1in"]["stock_also"] == ["dymo-1933083", "generic-1x1"]
     # Unmatched sizes show their dimensions.
     odd = media["custom_54.19x22.27mm_54.19x22.27mm"]
     assert odd["stock"] is None and odd["name"] == "54.2 × 22.3 mm"
