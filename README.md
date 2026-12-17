@@ -14,7 +14,8 @@ involved.
 </p>
 
 The editor in the light and dark themes, and the print form previewing a CSV
-batch. The printer in these screenshots is the fake IPP printer from the test
+batch (press **Print** on a label that has variables, then the **Batch** tab:
+see [Printing](docs/printing.md#a-batch-from-a-spreadsheet)). The printer in these screenshots is the fake IPP printer from the test
 suite.
 
 ## Status
@@ -53,8 +54,10 @@ Version 0.1 is feature-complete, but the package is still marked pre-release
   printer. A bundled catalog turns bare sizes into names such as
   "DYMO 30252 Address 1-1/8″ × 3-1/2″".
 - **Reusable templates.** A label is saved as a template with `{{name}}`
-  placeholders, a built-in date, time and serial counter, and CSV batches. See
+  placeholders and a built-in date, time and serial counter. See
   [Templates](docs/templates.md).
+- **Batches from a spreadsheet.** Paste rows or upload a CSV file and print
+  one label per row. See [Printing](docs/printing.md).
 - **Fonts that travel with the label.** Eleven bundled families, served by
   PeelPrint itself so a label looks the same from every client, and a folder
   for [your own fonts](docs/fonts.md).
@@ -127,6 +130,7 @@ further.
 | [Installing](docs/install.md) | pipx, Docker, Proxmox LXC, Raspberry Pi. |
 | [Configuration](docs/configuration.md) | The config file, the data directory, every setting, environment variables and the command line. |
 | [Printer setup](docs/printers.md) | Calibrating the feed direction, PDF or PWG raster, driver options, the label stock catalog. |
+| [Printing](docs/printing.md) | Printing one label, filling in variables, and batches from a spreadsheet or CSV file. |
 | [Templates](docs/templates.md) | The template file format and variables. |
 | [Fonts](docs/fonts.md) | The bundled fonts and how to add your own. |
 | [Icons](docs/icons.md) | The icon library, how icons print, and custom outlines. |

@@ -1,8 +1,8 @@
 # Print queue
 
 Labels can be collected and printed together later. **Queue** next to Print
-adds the open label with its last-used values and the copies; in the print
-form, **Add to queue** adds the label, or one label per row of a CSV batch.
+adds the open label with its last-used values and the copies; in the
+[print form](printing.md), **Add to queue** adds the label, or one label per row of a CSV batch.
 The badge next to Queue counts what is waiting; it opens the **Queue** tab of
 the Queue, jobs and history panel, which lists every label with a preview, its
 values, copies and where it came from, and has Edit, Remove, Clear and

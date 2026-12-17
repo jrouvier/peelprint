@@ -414,6 +414,9 @@ export function mountPanel(app) {
     const undefinedKeys = [...new Set(use.undefined.map((u) => u.key))];
     root.append(section('Variables',
       rows.length ? h('ul.var-list', rows) : h('p.panel-note', 'Write {{name}} in a text, barcode or QR code to fill it in when printing. Built in: {{today}}, {{time}} and the serial number {{n}}.'),
+      h('p.panel-note', rows.length
+        ? 'Print asks for these values. Its Batch tab prints one label per row of a spreadsheet or CSV file.'
+        : 'With a variable on the label, Print asks for its value, and can print a whole batch from a spreadsheet or CSV file.'),
       undefinedKeys.map((k) => h('div.warning', icon('warn', 14),
         h('span', h('code', `{{${k}}}`), ' is not a variable, so it prints as written.'),
         VARIABLE_KEY_RE.test(k) && !disabled() ? h('button.btn.small', { type: 'button', dataset: { fkey: `mkvar-${k}` }, onclick: () => addVariable(k) }, 'Make it one') : null)),
