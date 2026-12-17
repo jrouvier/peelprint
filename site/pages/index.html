@@ -5,7 +5,7 @@
 <section class="hero">
   <div class="wrap">
     <h1>Label printing without the vendor app.</h1>
-    <p class="lede">PeelPrint is a small web app you run on your own server, next to a thermal label printer. Open it from any browser on your network, design a label and print it. Nothing to install on the computer you print from, no account, no cloud.</p>
+    <p class="lede">PeelPrint is a small web app you run on a computer connected to a thermal label printer. Open it from any browser on your network, design a label and print it. Nothing to install on the other computers you print from, no account, no cloud.</p>
     <div class="actions">
       <a class="btn primary" href="docs/install.html">Install PeelPrint</a>
       <a class="btn" href="%repo%">View the source on GitHub</a>
@@ -31,7 +31,7 @@
       </div>
       <div>
         <h3>No account and no snooping</h3>
-        <p>There is nothing to sign up for and nobody's cloud to log in to. PeelPrint records no telemetry and has no "help us improve" switch to find and turn off. The server contacts your printers and nothing else. It is just software doing its job.</p>
+        <p>There is nothing to sign up for and nobody's cloud to log in to. PeelPrint records no telemetry and has no "help us improve" switch to find and turn off. It contacts your printers and nothing else. It is just software doing its job.</p>
       </div>
       <div>
         <h3>The preview is the print</h3>
@@ -47,7 +47,7 @@
       </div>
       <div>
         <h3>One set of templates for the whole house</h3>
-        <p>Templates and the print queue live on your server, so every browser sees the same ones and nobody has to email a file around. They are plain JSON files in one folder, which you back up by copying it.</p>
+        <p>Templates and the print queue are kept by PeelPrint, on that one computer, so every browser sees the same ones and nobody has to email a file around. They are plain JSON files in one folder, which you back up by copying it.</p>
       </div>
       <div>
         <h3>Small enough to read</h3>
@@ -177,7 +177,7 @@
           <pre><code>peelprint discover</code></pre>
         </li>
         <li>
-          <p>Start the server, then open <code>http://localhost:8080/</code>.</p>
+          <p>Start PeelPrint, then open <code>http://localhost:8080/</code>.</p>
           <pre><code>peelprint serve</code></pre>
         </li>
       </ol>
