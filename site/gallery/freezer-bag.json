@@ -1,0 +1,103 @@
+{
+  "peelprint": 1,
+  "name": "Freezer bag",
+  "media": {
+    "width_mm": 50.8,
+    "height_mm": 25.4,
+    "stock": "generic-2x1"
+  },
+  "orientation": "landscape",
+  "shape": "rect",
+  "variables": [
+    {
+      "key": "item",
+      "label": "What is it",
+      "default": "Chicken stock"
+    },
+    {
+      "key": "amount",
+      "label": "Amount",
+      "default": "500 ml"
+    }
+  ],
+  "objects": [
+    {
+      "id": "o1",
+      "type": "icon",
+      "x": 3,
+      "y": 3,
+      "w": 10,
+      "h": 10,
+      "rotate": 0,
+      "icon": "mdi:snowflake",
+      "path": "M20.79,13.95L18.46,14.57L16.46,13.44V10.56L18.46,9.43L20.79,10.05L21.31,8.12L19.54,7.65L20,5.88L18.07,5.36L17.45,7.69L15.45,8.82L13,7.38V5.12L14.71,3.41L13.29,2L12,3.29L10.71,2L9.29,3.41L11,5.12V7.38L8.5,8.82L6.5,7.69L5.92,5.36L4,5.88L4.47,7.65L2.7,8.12L3.22,10.05L5.55,9.43L7.55,10.56V13.45L5.55,14.58L3.22,13.96L2.7,15.89L4.47,16.36L4,18.12L5.93,18.64L6.55,16.31L8.55,15.18L11,16.62V18.88L9.29,20.59L10.71,22L12,20.71L13.29,22L14.7,20.59L13,18.88V16.62L15.5,15.17L17.5,16.3L18.12,18.63L20,18.12L19.53,16.35L21.3,15.88L20.79,13.95M9.5,10.56L12,9.11L14.5,10.56V13.44L12,14.89L9.5,13.44V10.56Z",
+      "invert": false
+    },
+    {
+      "id": "o2",
+      "type": "text",
+      "x": 15,
+      "y": 3,
+      "w": 33,
+      "h": 10,
+      "rotate": 0,
+      "text": "{{item}}",
+      "font": "Archivo Black",
+      "size_pt": 14,
+      "weight": 400,
+      "italic": false,
+      "align": "left",
+      "valign": "middle",
+      "fit": "shrink",
+      "line_height": 1.0,
+      "invert": false
+    },
+    {
+      "id": "o3",
+      "type": "line",
+      "x": 3,
+      "y": 14.5,
+      "x2": 47.8,
+      "y2": 14.5,
+      "stroke_mm": 0.3
+    },
+    {
+      "id": "o4",
+      "type": "text",
+      "x": 3,
+      "y": 15.3,
+      "w": 28,
+      "h": 7,
+      "rotate": 0,
+      "text": "Frozen\n{{today:%d %b %Y}}",
+      "font": "Atkinson Hyperlegible",
+      "size_pt": 8,
+      "weight": 400,
+      "italic": false,
+      "align": "left",
+      "valign": "middle",
+      "fit": "shrink",
+      "line_height": 1.15,
+      "invert": false
+    },
+    {
+      "id": "o5",
+      "type": "text",
+      "x": 31,
+      "y": 15.3,
+      "w": 16.8,
+      "h": 7,
+      "rotate": 0,
+      "text": "{{amount}}",
+      "font": "Atkinson Hyperlegible",
+      "size_pt": 9,
+      "weight": 700,
+      "italic": false,
+      "align": "center",
+      "valign": "middle",
+      "fit": "shrink",
+      "line_height": 1.1,
+      "invert": true
+    }
+  ]
+}

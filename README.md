@@ -132,6 +132,7 @@ further.
 | [Installing](docs/install.md) | pipx, Docker, Proxmox LXC, Raspberry Pi. |
 | [Configuration](docs/configuration.md) | The config file, the data directory, every setting, environment variables and the command line. |
 | [Printer setup](docs/printers.md) | Calibrating the feed direction, PDF or PWG raster, driver options, the label stock catalog. |
+| [Printer compatibility](docs/compatibility.md) | What has been tested, what should work, and how to report a printer. |
 | [Printing](docs/printing.md) | Printing one label, filling in variables, and batches from a spreadsheet or CSV file. |
 | [Templates](docs/templates.md) | The template file format and variables. |
 | [Fonts](docs/fonts.md) | The bundled fonts and how to add your own. |
@@ -141,6 +142,7 @@ further.
 | [HTTP API](docs/api.md) | The endpoints and the print request. |
 | [Security](docs/security.md) | What the server defends against, and running behind a reverse proxy. |
 | [Troubleshooting](docs/troubleshooting.md) | Offline printers, sideways labels, wrong sizes, `403` and `421` answers. |
+| [Questions and answers](docs/faq.md) | Other printers, phones, the internet, and what PeelPrint will not do. |
 
 ## Development
 

@@ -1,0 +1,136 @@
+<!-- title: Labels from an AI assistant · PeelPrint -->
+<!-- description: PeelPrint's MCP server lets an AI assistant such as Claude design, preview and queue labels. Send a photo of a container and ask for a label. -->
+<main id="main">
+<section class="page-head">
+  <div class="wrap">
+    <h1>Ask for a label</h1>
+    <p class="lede">PeelPrint comes with an optional MCP server. Connect it to an AI assistant such as Claude, and the assistant can design a label, look at exactly what would print, fix what doesn't fit and put the label in your print queue.</p>
+  </div>
+</section>
+
+<section class="section" id="example">
+  <div class="wrap split">
+    <div>
+      <h2>A photo and one sentence</h2>
+      <p class="intro">Take a picture of a storage container, send it to the assistant and ask for a label. You don't say what is in the box, how big the label is or what it should look like.</p>
+      <p class="intro">The assistant works that out from the photo and from your printer, and shows you the result before anything prints.</p>
+      <p class="aside">The photo and the label here are real: the label was made from this photo with Claude, and it is on the box now. The reply is shortened.</p>
+    </div>
+    <figure class="chat" aria-label="Example conversation with an AI assistant">
+      <div class="chat-bar"><strong>AI assistant</strong><span class="chat-tools">PeelPrint connected</span></div>
+      <div class="chat-thread">
+        <div class="turn user">
+          <span class="who">You</span>
+          <div class="bubble">
+            <img class="photo" src="img/container.jpg" width="1200" height="755" loading="lazy" alt="A photo of a clear plastic tub holding rubber and acrylic tubing, a box of fittings and bags of small parts">
+            <p>Print me a label for this container</p>
+          </div>
+        </div>
+        <div class="turn reply">
+          <span class="who">Assistant</span>
+          <div class="bubble">
+            <p>That's a box of PC water-cooling parts: fittings, adapters, soft and rigid tubing, and O-rings. Here is a label for it on your 54 × 101 mm roll.</p>
+            <img class="result" src="img/container-label.png" width="1191" height="638" loading="lazy" alt="The label: WATER COOLING in white on a black bar, then Fittings, Adapters, Soft and rigid tubing, O-rings">
+          </div>
+        </div>
+      </div>
+      <div class="chat-input" aria-hidden="true"><span>Reply to the assistant</span><i></i></div>
+    </figure>
+  </div>
+</section>
+
+<section class="section" id="how">
+  <div class="wrap">
+    <h2>What the assistant does with that</h2>
+    <ol class="walk">
+      <li>
+        <h3>Reads the rules</h3>
+        <p>It asks PeelPrint for the template format: units, object types, fonts, barcodes and variables. The guide is generated from PeelPrint's own code, so it matches the version you run.</p>
+        <div class="tools"><code>get_format_guide</code></div>
+      </li>
+      <li>
+        <h3>Looks at your printer and your templates</h3>
+        <p>It finds out which label sizes the printer has and where the printable area ends, and whether you already have a template that suits. Here it found a saved storage-bin template with a big title and a list of contents.</p>
+        <div class="tools"><code>list_printers</code> <code>list_templates</code></div>
+      </li>
+      <li>
+        <h3>Fills in the label, or designs a new one</h3>
+        <p>With a suitable template it only supplies the words: a title and what it could see in the box. Without one it writes a new template, and can search the 7,200 built-in icons for a matching symbol.</p>
+        <div class="tools"><code>get_template</code> <code>search_icons</code></div>
+      </li>
+      <li>
+        <h3>Looks at the result and fixes it</h3>
+        <p>It gets back the exact black-and-white bitmap, with a list of anything wrong: text that overflows, a barcode too small to scan, something in the margin. It fixes those and looks again.</p>
+        <div class="tools"><code>preview_label</code></div>
+      </li>
+      <li>
+        <h3>Queues it, or prints it if you allow that</h3>
+        <p>The finished label goes into PeelPrint's print queue, where you look at it and press Print all. If you have switched printing on for the assistant, it can send the label to the printer itself.</p>
+        <div class="tools"><code>queue_labels</code> <code>print_label</code></div>
+      </li>
+    </ol>
+  </div>
+</section>
+
+<section class="section" id="control">
+  <div class="wrap">
+    <h2>You stay in charge of the printer</h2>
+    <div class="reasons">
+      <div>
+        <h3>Queue only, unless you say otherwise</h3>
+        <p>Out of the box the assistant cannot print. It can only add labels to the queue, where they wait for a person. Start the MCP server with <code>--allow-print</code> if you want it to print as well.</p>
+      </div>
+      <div>
+        <h3>Nothing it can break</h3>
+        <p>There is no tool to delete templates or change printer settings. Saving over a template someone else has changed is refused, not forced.</p>
+      </div>
+      <div>
+        <h3>The same checks as the editor</h3>
+        <p>A label with a barcode that cannot hold its data, a missing picture or a size your printer doesn't have is refused, with the reason.</p>
+      </div>
+      <div>
+        <h3>It sees what you would see</h3>
+        <p>The preview is drawn by the editor's own renderer, with the same fonts. Text can differ from the browser by the odd dot; barcodes, shapes and layout are identical.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="section" id="more">
+  <div class="wrap prose-block">
+    <h2>Other things to ask for</h2>
+    <ul class="asks">
+      <li>"Make cable tags for the eight devices in this list, one label each."</li>
+      <li>"Use my pantry template for basmati rice, red lentils and rolled oats."</li>
+      <li>"Design an asset tag with our name and a barcode, then save it as a template."</li>
+      <li>"This label's text is too small. Make the name bigger and drop the QR code."</li>
+      <li>"What is waiting in the print queue?"</li>
+    </ul>
+  </div>
+</section>
+
+<section class="section" id="setup">
+  <div class="wrap prose-block">
+    <h2>Set it up</h2>
+    <p>You need a running PeelPrint server and Node.js 22.7 or newer on the computer where the assistant runs. The MCP server lives in the <code>mcp/</code> folder of the repository:</p>
+<pre><code>git clone %repo% peelprint
+cd peelprint/mcp
+npm ci</code></pre>
+    <h3>Claude Desktop</h3>
+    <p>Add this to <code>claude_desktop_config.json</code>, with the address of your PeelPrint server:</p>
+<pre><code>{
+  "mcpServers": {
+    "peelprint": {
+      "command": "node",
+      "args": ["/path/to/peelprint/mcp/src/cli.js"],
+      "env": { "PEELPRINT_URL": "http://labels.example.lan:8080" }
+    }
+  }
+}</code></pre>
+    <h3>Claude Code</h3>
+<pre><code>claude mcp add peelprint --env PEELPRINT_URL=http://labels.example.lan:8080 \
+  -- node /path/to/peelprint/mcp/src/cli.js</code></pre>
+    <p>Any other MCP client works the same way. <a href="docs/mcp.html">The MCP server reference</a> lists every tool and setting, including running it over HTTP next to the PeelPrint server and what to consider before you do.</p>
+  </div>
+</section>
+</main>

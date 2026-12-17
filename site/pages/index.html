@@ -1,0 +1,178 @@
+<!-- title: PeelPrint: a self-hosted label designer for thermal printers -->
+<!-- description: PeelPrint is a small self-hosted web app for designing and printing labels on thermal label printers driven by CUPS or IPP. No client install, no account, no cloud. -->
+<main id="main">
+
+<section class="hero">
+  <div class="wrap">
+    <h1>Label printing without the vendor app.</h1>
+    <p class="lede">PeelPrint is a small web app you run on your own server, next to a thermal label printer. Open it from any browser on your network, design a label and print it. Nothing to install on the computer you print from, no account, no cloud.</p>
+    <div class="actions">
+      <a class="btn primary" href="docs/install.html">Install PeelPrint</a>
+      <a class="btn" href="%repo%">View the source on GitHub</a>
+    </div>
+
+    <figure class="shot">
+      <picture>
+        <source srcset="docs/screenshot-editor-dark.png" media="(prefers-color-scheme: dark)">
+        <img src="docs/screenshot-editor-light.png" width="1280" height="800" alt="The PeelPrint editor: a pantry-jar label with a name, a best-before date, a barcode and a QR code, between the tool list and the text settings">
+      </picture>
+      <figcaption>The editor, with a label for a DYMO 30252 address roll. The label on screen is the bitmap that prints.</figcaption>
+    </figure>
+  </div>
+</section>
+
+<section class="section" id="why">
+  <div class="wrap">
+    <h2>Why use it instead of the software in the box</h2>
+    <div class="reasons">
+      <div>
+        <h3>Print from every computer, not just one</h3>
+        <p>Software that needs the printer on its own USB port ties you to that one computer. PeelPrint is a web page served by your own machine, so the desktop in the office and the laptop in the workshop use the same printer and the same templates, with nothing installed on either.</p>
+      </div>
+      <div>
+        <h3>The preview is the print</h3>
+        <p>Your browser draws the label as a black-and-white bitmap at the printer's resolution, and that bitmap is what gets sent. Barcodes are drawn at whole printer dots per bar, so they scan.</p>
+      </div>
+      <div>
+        <h3>Your printer, not an ecosystem</h3>
+        <p>PeelPrint talks IPP to a CUPS queue or straight to the printer, and asks the printer which label sizes it has. It doesn't care who made the printer or whose labels are in it.</p>
+      </div>
+      <div>
+        <h3>Small enough to read</h3>
+        <p>One Python process using only the standard library. No database, no build step, no telemetry. Templates are JSON files on your disk. MIT licensed.</p>
+      </div>
+    </div>
+
+    <div class="table-scroll">
+      <table class="compare">
+        <thead>
+          <tr><th></th><th>PeelPrint</th><th>A printer maker's desktop app</th><th>A general desktop label program</th></tr>
+        </thead>
+        <tbody>
+          <tr><th>Where you can print from</th><td>Any computer on your network, in a browser</td><td>Often only the computer the printer is plugged into by USB</td><td>Any computer it is installed on that has the printer set up</td></tr>
+          <tr><th>Installed on</th><td>One server; nothing on the computers you print from</td><td>Each computer</td><td>Each computer</td></tr>
+          <tr><th>Operating systems</th><td>Print from anything with a modern browser. The server runs wherever Python does, usually a small Linux machine.</td><td>Usually Windows and macOS, rarely Linux</td><td>Varies; some are for one system only</td></tr>
+          <tr><th>Printing from a phone</th><td>Yes, in the phone's browser: printing from a template works well, designing from scratch is cramped. Or send a photo to an AI assistant.</td><td>Sometimes, with a separate phone app</td><td>Rarely</td></tr>
+          <tr><th>Printers</th><td>Anything CUPS or IPP can drive</td><td>Usually that maker's own</td><td>Whatever the computer can print to</td></tr>
+          <tr><th>Templates are kept</th><td>On your server, shared by every browser</td><td>Usually in files on one computer, or in the maker's cloud</td><td>Usually in files on one computer</td></tr>
+          <tr><th>Account needed</th><td>No</td><td>Sometimes</td><td>Rarely</td></tr>
+          <tr><th>Collects data about your use</th><td>No. There is no telemetry, and the server contacts nothing but your printers.</td><td>Often, with usage reporting switched on until you turn it off</td><td>Varies</td></tr>
+          <tr><th>Roll-fed thermal labels</th><td>Yes, that is all it does</td><td>Yes</td><td>Sometimes</td></tr>
+          <tr><th>Sheets of labels</th><td>No</td><td>Sometimes</td><td>Usually, and often very well</td></tr>
+          <tr><th>AI assistant</th><td>Yes, through an MCP server</td><td>Rarely</td><td>Rarely</td></tr>
+          <tr><th>Source code</th><td>Open, MIT licence</td><td>Usually closed</td><td>Varies</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="footnote">The second and third columns describe what is typical of that kind of software, not any particular product. Check the one you are considering.</p>
+  </div>
+</section>
+
+<section class="section" id="batch">
+  <div class="wrap split">
+    <div>
+      <h2>One template, a whole roll</h2>
+      <p class="intro">A label is saved as a template with placeholders. Fill them in by hand for one label, or paste rows from a spreadsheet and get one label per row.</p>
+      <ul class="ticks">
+        <li>Column names match the <code>{{placeholders}}</code> in the template.</li>
+        <li>The date and a serial number fill themselves in: <code>{{today}}</code>, <code>{{n:04}}</code>.</li>
+        <li>Every label is checked before the batch starts, so a bad row doesn't waste half a roll.</li>
+        <li>Not printing yet? Add labels to a shared queue and print them all later.</li>
+      </ul>
+      <p class="more"><a href="docs/printing.html">How printing and batches work</a></p>
+    </div>
+    <figure class="shot">
+      <img src="docs/screenshot-print-batch.png" width="1280" height="800" loading="lazy" alt="The print form with five rows pasted from a spreadsheet and a preview of the first three labels">
+    </figure>
+  </div>
+</section>
+
+<section class="section" id="features">
+  <div class="wrap">
+    <h2>What's included</h2>
+    <dl class="spec">
+      <div><dt>Text, shapes and pictures</dt><dd>Text that shrinks to fit its box, boxes, lines, ellipses, and images dithered to black and white.</dd></div>
+      <div><dt>Barcodes and QR codes</dt><dd>Code 128, EAN, UPC, Data Matrix, QR and more, with a warning when one is too small to scan.</dd></div>
+      <div><dt>About 7,200 icons</dt><dd>The Material Design Icons library, searchable in the editor: warning signs, arrows, food, tools, devices.</dd></div>
+      <div><dt>Eleven font families</dt><dd>Served by PeelPrint, so a label looks the same from every computer. Add your own by dropping files in a folder.</dd></div>
+      <div><dt>Label sizes by name</dt><dd>Sizes come from the printer, and a built-in catalog names them, so you pick a product number instead of a pair of dimensions.</dd></div>
+      <div><dt>A shared print queue</dt><dd>Add labels from any browser during the day, then print them all in one go.</dd></div>
+      <div><dt>Light and dark themes</dt><dd>The label stays white either way, because that is how it prints.</dd></div>
+      <div><dt>An HTTP API</dt><dd>Everything the editor does goes through a small JSON API that your own scripts can use.</dd></div>
+    </dl>
+  </div>
+</section>
+
+<section class="section band" id="examples">
+  <div class="wrap">
+    <h2>Start from an example</h2>
+    <p class="intro">The gallery has ready-made templates for jars, storage bins, cables, equipment and more. Download one, import it and change it to suit.</p>
+    <div class="strip">
+      <img src="gallery/storage-bin.png" alt="A storage-bin label reading Christmas lights" style="width:343px" loading="lazy">
+      <img src="gallery/guest-wifi.png" alt="A guest Wi-Fi label with a QR code" style="width:343px" loading="lazy">
+      <img src="gallery/cable-tag.png" alt="A cable tag reading NAS, switch port 14" style="width:305px" loading="lazy">
+    </div>
+    <div class="actions"><a class="btn" href="gallery.html">See the gallery</a></div>
+  </div>
+</section>
+
+<section class="section" id="assistant">
+  <div class="wrap split">
+    <div>
+      <h2>Or ask for a label</h2>
+      <p class="intro">PeelPrint comes with an optional MCP server, so an AI assistant such as Claude can design a label, look at the exact bitmap, fix what doesn't fit and put it in the print queue.</p>
+      <p class="intro">By default the assistant can only queue labels. A person presses Print.</p>
+      <div class="actions"><a class="btn" href="assistant.html">See how it works</a></div>
+    </div>
+    <figure class="chat" aria-label="Example conversation with an AI assistant">
+      <div class="chat-bar"><strong>AI assistant</strong><span class="chat-tools">PeelPrint connected</span></div>
+      <div class="chat-thread">
+        <div class="turn user">
+          <span class="who">You</span>
+          <div class="bubble">
+            <img class="photo" src="img/container.jpg" width="1200" height="755" loading="lazy" alt="A photo of a clear plastic tub holding rubber and acrylic tubing, a box of fittings and bags of small parts">
+            <p>Print me a label for this container</p>
+          </div>
+        </div>
+        <div class="turn reply">
+          <span class="who">Assistant</span>
+          <div class="bubble">
+            <p>That's a box of PC water-cooling parts: fittings, adapters, soft and rigid tubing, and O-rings. Here is a label for it on your 54 × 101 mm roll.</p>
+            <img class="result" src="img/container-label.png" width="1191" height="638" loading="lazy" alt="The label: WATER COOLING in white on a black bar, then Fittings, Adapters, Soft and rigid tubing, O-rings">
+          </div>
+        </div>
+      </div>
+      <div class="chat-input" aria-hidden="true"><span>Reply to the assistant</span><i></i></div>
+    </figure>
+  </div>
+</section>
+
+<section class="section" id="start">
+  <div class="wrap">
+    <h2>Up and running in three commands</h2>
+    <div class="start">
+      <ol>
+        <li>
+          <p>Install it on the machine that can reach the printer. You need Python 3.11 or newer.</p>
+          <pre><code>pipx install "git+%repo%"</code></pre>
+        </li>
+        <li>
+          <p>Ask CUPS which printers it has, and paste the answer into the config file.</p>
+          <pre><code>peelprint discover</code></pre>
+        </li>
+        <li>
+          <p>Start the server, then open <code>http://localhost:8080/</code>.</p>
+          <pre><code>peelprint serve</code></pre>
+        </li>
+      </ol>
+      <aside class="status">
+        <h3>Where the project stands</h3>
+        <p>Version 0.1 is feature-complete and still marked pre-release. It is developed against one printer, a DYMO LabelWriter 450 Turbo on a CUPS queue, where labels print pixel for pixel.</p>
+        <p>Other printers that accept PDF or PWG raster over IPP should work, but nobody has tested them yet. <a href="docs/compatibility.html">See what is known, and report yours.</a></p>
+        <p><a href="docs/install.html">Docker, Proxmox and Raspberry Pi recipes</a></p>
+      </aside>
+    </div>
+  </div>
+</section>
+
+</main>

@@ -1,0 +1,124 @@
+{
+  "peelprint": 1,
+  "name": "Guest Wi-Fi",
+  "media": {
+    "width_mm": 57.15,
+    "height_mm": 31.75,
+    "stock": "dymo-30334"
+  },
+  "orientation": "landscape",
+  "shape": "rect",
+  "variables": [
+    {
+      "key": "ssid",
+      "label": "Network name",
+      "default": "Guests"
+    },
+    {
+      "key": "password",
+      "label": "Password",
+      "default": "sunny-day-42"
+    }
+  ],
+  "objects": [
+    {
+      "id": "o1",
+      "type": "qr",
+      "x": 3,
+      "y": 3,
+      "w": 25,
+      "h": 25,
+      "rotate": 0,
+      "data": "WIFI:T:WPA;S:{{ssid}};P:{{password}};;",
+      "ecc": "M"
+    },
+    {
+      "id": "o2",
+      "type": "icon",
+      "x": 31,
+      "y": 3,
+      "w": 7,
+      "h": 7,
+      "rotate": 0,
+      "icon": "mdi:wifi",
+      "path": "M12,21L15.6,16.2C14.6,15.45 13.35,15 12,15C10.65,15 9.4,15.45 8.4,16.2L12,21M12,3C7.95,3 4.21,4.34 1.2,6.6L3,9C5.5,7.12 8.62,6 12,6C15.38,6 18.5,7.12 21,9L22.8,6.6C19.79,4.34 16.05,3 12,3M12,9C9.3,9 6.81,9.89 4.8,11.4L6.6,13.8C8.1,12.67 9.97,12 12,12C14.03,12 15.9,12.67 17.4,13.8L19.2,11.4C17.19,9.89 14.7,9 12,9Z",
+      "invert": false
+    },
+    {
+      "id": "o3",
+      "type": "text",
+      "x": 39,
+      "y": 3,
+      "w": 15,
+      "h": 7,
+      "rotate": 0,
+      "text": "Wi-Fi",
+      "font": "Archivo Black",
+      "size_pt": 13,
+      "weight": 400,
+      "italic": false,
+      "align": "left",
+      "valign": "middle",
+      "fit": "shrink",
+      "line_height": 1.1,
+      "invert": false
+    },
+    {
+      "id": "o4",
+      "type": "text",
+      "x": 31,
+      "y": 11.5,
+      "w": 23,
+      "h": 4,
+      "rotate": 0,
+      "text": "Scan to join, or:",
+      "font": "Atkinson Hyperlegible",
+      "size_pt": 7,
+      "weight": 400,
+      "italic": false,
+      "align": "left",
+      "valign": "middle",
+      "fit": "shrink",
+      "line_height": 1.1,
+      "invert": false
+    },
+    {
+      "id": "o5",
+      "type": "text",
+      "x": 31,
+      "y": 16,
+      "w": 23,
+      "h": 5,
+      "rotate": 0,
+      "text": "{{ssid}}",
+      "font": "Atkinson Hyperlegible",
+      "size_pt": 10,
+      "weight": 700,
+      "italic": false,
+      "align": "left",
+      "valign": "middle",
+      "fit": "shrink",
+      "line_height": 1.1,
+      "invert": false
+    },
+    {
+      "id": "o6",
+      "type": "text",
+      "x": 31,
+      "y": 21.5,
+      "w": 23,
+      "h": 6.5,
+      "rotate": 0,
+      "text": "{{password}}",
+      "font": "JetBrains Mono",
+      "size_pt": 9,
+      "weight": 700,
+      "italic": false,
+      "align": "left",
+      "valign": "middle",
+      "fit": "shrink",
+      "line_height": 1.1,
+      "invert": false
+    }
+  ]
+}

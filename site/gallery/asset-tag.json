@@ -1,0 +1,80 @@
+{
+  "peelprint": 1,
+  "name": "Asset tag",
+  "media": {
+    "width_mm": 57.15,
+    "height_mm": 31.75,
+    "stock": "dymo-30334"
+  },
+  "orientation": "landscape",
+  "shape": "rect",
+  "variables": [
+    {
+      "key": "owner",
+      "label": "Owner",
+      "default": "Example Workshop"
+    },
+    {
+      "key": "asset",
+      "label": "Asset number",
+      "default": "A-00042"
+    },
+    {
+      "key": "what",
+      "label": "Item",
+      "default": "Bench power supply"
+    }
+  ],
+  "objects": [
+    {
+      "id": "o1",
+      "type": "text",
+      "x": 3,
+      "y": 3,
+      "w": 51,
+      "h": 6,
+      "rotate": 0,
+      "text": "PROPERTY OF {{owner}}",
+      "font": "Roboto Condensed",
+      "size_pt": 9,
+      "weight": 700,
+      "italic": false,
+      "align": "center",
+      "valign": "middle",
+      "fit": "shrink",
+      "line_height": 1.1,
+      "invert": true
+    },
+    {
+      "id": "o2",
+      "type": "text",
+      "x": 3,
+      "y": 10,
+      "w": 51,
+      "h": 5,
+      "rotate": 0,
+      "text": "{{what}}",
+      "font": "Atkinson Hyperlegible",
+      "size_pt": 9,
+      "weight": 400,
+      "italic": false,
+      "align": "center",
+      "valign": "middle",
+      "fit": "shrink",
+      "line_height": 1.1,
+      "invert": false
+    },
+    {
+      "id": "o3",
+      "type": "barcode",
+      "x": 6,
+      "y": 16,
+      "w": 45,
+      "h": 13,
+      "rotate": 0,
+      "symbology": "code128",
+      "data": "{{asset}}",
+      "show_text": true
+    }
+  ]
+}

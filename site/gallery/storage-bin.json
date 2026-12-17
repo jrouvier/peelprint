@@ -1,0 +1,112 @@
+{
+  "peelprint": 1,
+  "name": "Storage bin",
+  "media": {
+    "width_mm": 57.15,
+    "height_mm": 31.75,
+    "stock": "dymo-30334"
+  },
+  "orientation": "landscape",
+  "shape": "rect",
+  "variables": [
+    {
+      "key": "contents",
+      "label": "Contents",
+      "default": "Christmas lights"
+    },
+    {
+      "key": "details",
+      "label": "Details",
+      "default": "Warm white, 3 strings"
+    },
+    {
+      "key": "location",
+      "label": "Goes in",
+      "default": "Attic, shelf B"
+    },
+    {
+      "key": "symbol",
+      "label": "Symbol",
+      "default": "mdi:string-lights"
+    }
+  ],
+  "objects": [
+    {
+      "id": "o1",
+      "type": "icon",
+      "x": 3,
+      "y": 3,
+      "w": 16,
+      "h": 16,
+      "rotate": 0,
+      "icon": "{{symbol}}",
+      "invert": false
+    },
+    {
+      "id": "o2",
+      "type": "text",
+      "x": 21,
+      "y": 3,
+      "w": 33,
+      "h": 16,
+      "rotate": 0,
+      "text": "{{contents}}",
+      "font": "Archivo Black",
+      "size_pt": 17,
+      "weight": 400,
+      "italic": false,
+      "align": "left",
+      "valign": "middle",
+      "fit": "shrink",
+      "line_height": 1.0,
+      "invert": false
+    },
+    {
+      "id": "o3",
+      "type": "line",
+      "x": 3,
+      "y": 20.5,
+      "x2": 54,
+      "y2": 20.5,
+      "stroke_mm": 0.3
+    },
+    {
+      "id": "o4",
+      "type": "text",
+      "x": 3,
+      "y": 21.3,
+      "w": 51,
+      "h": 4,
+      "rotate": 0,
+      "text": "{{details}}",
+      "font": "Atkinson Hyperlegible",
+      "size_pt": 8,
+      "weight": 400,
+      "italic": false,
+      "align": "left",
+      "valign": "middle",
+      "fit": "shrink",
+      "line_height": 1.1,
+      "invert": false
+    },
+    {
+      "id": "o5",
+      "type": "text",
+      "x": 3,
+      "y": 25,
+      "w": 51,
+      "h": 4,
+      "rotate": 0,
+      "text": "{{location}}",
+      "font": "Atkinson Hyperlegible",
+      "size_pt": 8,
+      "weight": 700,
+      "italic": false,
+      "align": "left",
+      "valign": "middle",
+      "fit": "shrink",
+      "line_height": 1.1,
+      "invert": false
+    }
+  ]
+}

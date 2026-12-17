@@ -19,7 +19,8 @@ changes.
   the user has pointed you at it.
 - **The server has no runtime dependencies.** Python 3.11+ standard library
   only. pytest and ruff are dev dependencies. Node and npm packages belong
-  only to `mcp/` (optional) and dev tooling.
+  only to `mcp/` (optional) and dev tooling. The `markdown` package is a dev
+  dependency too, used only to build the website.
 - **The frontend has no build step and no runtime dependencies** beyond the
   vendored bwip-js. Plain ES modules served as-is; nothing loads from a CDN
   (the CSP forbids it). Node is dev tooling only.
@@ -67,6 +68,12 @@ changes.
   generated from `model.js`), `src/peelprint.js` (HTTP client), `test/`.
 - `docs/`: user documentation, one page per topic, linked from the README.
   Update the page that covers a behaviour when you change it.
+- `site/`: the website, published to GitHub Pages by
+  `.github/workflows/pages.yml`. `build.py` turns `docs/*.md` into pages (a
+  new page in `docs/` must be added to `DOC_NAV` there) and wraps the
+  fragments in `pages/` in `layout.html`. `gallery/` holds example templates
+  and their pictures, drawn by `render_gallery.mjs`. The build fails on a
+  broken link.
 - `contrib/`: systemd unit, Dockerfile, compose example, Proxmox LXC recipe.
 
 ## Commands
@@ -80,6 +87,10 @@ node --test 'tests-js/*.test.mjs'                 # Node >= 22.7
 # fake printer and server, for manual or browser testing
 .venv/bin/python -m tests.fakeipp --port 8631 --save-dir /tmp/pp-docs
 .venv/bin/peelprint serve --config /path/to/config.toml
+
+# the website, into _site/ (open _site/index.html, or serve the folder)
+.venv/bin/python site/build.py
+node site/render_gallery.mjs       # after changing site/gallery/*.json; needs mcp/node_modules
 
 # MCP server (from mcp/): starts the server and fake printer itself
 npm ci && npm test

@@ -1,0 +1,75 @@
+{
+  "peelprint": 1,
+  "name": "Cable tag",
+  "media": {
+    "width_mm": 50.8,
+    "height_mm": 19.05,
+    "stock": "dymo-30330"
+  },
+  "orientation": "landscape",
+  "shape": "rect",
+  "variables": [
+    {
+      "key": "device",
+      "label": "Device",
+      "default": "NAS"
+    },
+    {
+      "key": "port",
+      "label": "Port or far end",
+      "default": "Switch port 14"
+    }
+  ],
+  "objects": [
+    {
+      "id": "o1",
+      "type": "icon",
+      "x": 3,
+      "y": 4,
+      "w": 11,
+      "h": 11,
+      "rotate": 0,
+      "icon": "mdi:ethernet-cable",
+      "path": "M11,3V7H13V3H11M8,4V11H16V4H14V8H10V4H8M10,12V22H14V12H10Z",
+      "invert": false
+    },
+    {
+      "id": "o2",
+      "type": "text",
+      "x": 16,
+      "y": 2.5,
+      "w": 32,
+      "h": 8,
+      "rotate": 0,
+      "text": "{{device}}",
+      "font": "Barlow Condensed",
+      "size_pt": 18,
+      "weight": 700,
+      "italic": false,
+      "align": "left",
+      "valign": "middle",
+      "fit": "shrink",
+      "line_height": 1.1,
+      "invert": false
+    },
+    {
+      "id": "o3",
+      "type": "text",
+      "x": 16,
+      "y": 10.5,
+      "w": 32,
+      "h": 6,
+      "rotate": 0,
+      "text": "{{port}}",
+      "font": "JetBrains Mono",
+      "size_pt": 8,
+      "weight": 400,
+      "italic": false,
+      "align": "left",
+      "valign": "middle",
+      "fit": "shrink",
+      "line_height": 1.1,
+      "invert": false
+    }
+  ]
+}

@@ -141,6 +141,26 @@ npx playwright test --project=golden --update-snapshots
 `PEELPRINT_SCREENSHOTS=1 npx playwright test --project=screenshots`
 regenerates the README screenshots in `docs/`.
 
+## The website
+
+The website is built from `docs/*.md` and the files in `site/`, and published
+to GitHub Pages by `.github/workflows/pages.yml` when `main` changes.
+
+```sh
+.venv/bin/python site/build.py        # writes _site/
+python3 -m http.server -d _site 8000  # then open http://localhost:8000/
+```
+
+- A new page in `docs/` must be added to `DOC_NAV` in `site/build.py`; the
+  build stops if the two disagree, and if any link or heading anchor is broken.
+- The home page, the gallery and the assistant page are HTML fragments in
+  `site/pages/`. The home page uses the README screenshots.
+- Gallery labels are templates in `site/gallery/`. After changing one, run
+  `node site/render_gallery.mjs` (it needs `npm ci` in `mcp/`) and commit the
+  pictures it draws.
+- Comparisons with other software describe kinds of software, never a named
+  product.
+
 ## Adding label stock
 
 The catalog is `peelprint/data/stock.json`. It maps the bare dimensions a

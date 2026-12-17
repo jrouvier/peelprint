@@ -24,7 +24,8 @@ classifiers = [
 dependencies = []
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "ruff>=0.6"]
+# markdown is only used to build the website (site/build.py).
+dev = ["pytest>=8", "ruff>=0.6", "markdown>=3.6"]
 
 [project.scripts]
 peelprint = "peelprint.__main__:main"
