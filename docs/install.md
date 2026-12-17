@@ -14,7 +14,7 @@ the printer is attached to.
 | The printer is attached to | Does it work? |
 |---|---|
 | Linux (a home server, a container, a Raspberry Pi) | Yes. This is what PeelPrint is built for and tested on. |
-| A Mac | It should. macOS prints through CUPS, so every printer you add is already a CUPS queue. Not tested yet. |
+| A Mac | Yes. macOS prints through CUPS, so every printer you add is already a CUPS queue. Checked with a DYMO LabelWriter 450 Turbo on USB: discovery, label sizes, the calibration label, and the pixel pattern as PDF. |
 | Windows | Not directly. CUPS does not run on Windows. See below. |
 | The network, and it speaks IPP itself | It should, with no CUPS at all. Not tested yet. |
 
@@ -26,10 +26,15 @@ one of the recipes below.
 ### Mac
 
 Add the printer in System Settings, with the manufacturer's driver, and print
-a test page from any app. The printer is then a CUPS queue on that Mac.
+a test page from any app. Make sure the printer's own driver is chosen under
+**Use**: a queue added as "Generic PostScript Printer" offers paper sizes such
+as Letter and A4 and no label sizes. The printer is then a CUPS queue on that Mac.
 `lpstat -p` lists the queue names, and the queue is at
 `ipp://localhost:631/printers/<queue-name>`. Install PeelPrint on the Mac with
 recipe 1, and `peelprint discover` will find it.
+
+Leave the print format on `auto`, which sends PDF: PWG raster jobs
+[fail on a Mac](printers.md#print-format-pdf-or-pwg-raster).
 
 CUPS on a Mac answers only the Mac itself. To run PeelPrint on another
 machine, turn on Printer Sharing for that printer in System Settings first,

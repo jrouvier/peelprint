@@ -102,6 +102,12 @@ On the reference DYMO queue (CUPS with `printer-driver-dymo`) both formats
 print pixel-exact, so `auto` prefers PDF. If another queue does not print the
 PDF 1:1, set `format = "pwg-raster"` for that printer.
 
+On a Mac, keep `auto` or `pdf`. PDF prints pixel-exact there with the same
+printer and DYMO's macOS driver. macOS lists PWG raster for every queue, but
+with the DYMO driver the job was accepted and then failed inside macOS's own
+conversion, before anything reached the printer. It shows as stopped under
+**Jobs**.
+
 ### Extra driver options
 
 `options` are sent with each job as extra IPP job attributes. The aim is the
