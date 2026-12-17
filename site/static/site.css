@@ -148,8 +148,10 @@ pre .c { color: var(--muted); }
 .reasons h3 { font-size: 1.25rem; }
 .reasons p { margin-top: 8px; color: var(--muted); max-width: 46ch; }
 @media (min-width: 900px) { .reasons { grid-template-columns: 1fr 1fr; } }
+@media (min-width: 900px) { .reasons.three { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.reasons .more { margin-top: 12px; }
 
-/* Comparison */
+/* Tables */
 
 .table-scroll { overflow-x: auto; margin-top: 36px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--raised); }
 table { border-collapse: collapse; width: 100%; font-size: 0.9688rem; }
@@ -157,8 +159,6 @@ th, td { text-align: left; vertical-align: top; padding: 12px 16px; border-botto
 tr:last-child > * { border-bottom: 0; }
 thead th { font-weight: 700; background: var(--sunken); white-space: nowrap; }
 tbody th { font-weight: 400; color: var(--muted); min-width: 11rem; }
-.compare td:nth-child(2), .compare thead th:nth-child(2) { font-weight: 700; }
-.compare td { min-width: 12rem; }
 .footnote { margin-top: 14px; font-size: 0.875rem; color: var(--muted); max-width: 70ch; }
 
 /* What's included */

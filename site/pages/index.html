@@ -27,7 +27,11 @@
     <div class="reasons">
       <div>
         <h3>Print from every computer, not just one</h3>
-        <p>Software that needs the printer on its own USB port ties you to that one computer. PeelPrint is a web page served by your own machine, so the desktop in the office and the laptop in the workshop use the same printer and the same templates, with nothing installed on either.</p>
+        <p>Software that needs the printer on its own USB port ties you to that one computer. PeelPrint is a web page served by your own machine, so the desktop in the office and the laptop in the workshop use the same printer, with nothing installed on either.</p>
+      </div>
+      <div>
+        <h3>No account and no snooping</h3>
+        <p>There is nothing to sign up for and nobody's cloud to log in to. PeelPrint records no telemetry and has no "help us improve" switch to find and turn off. The server contacts your printers and nothing else. It is just software doing its job.</p>
       </div>
       <div>
         <h3>The preview is the print</h3>
@@ -38,33 +42,22 @@
         <p>PeelPrint talks IPP to a CUPS queue or straight to the printer, and asks the printer which label sizes it has. It doesn't care who made the printer or whose labels are in it.</p>
       </div>
       <div>
+        <h3>Works on whatever you have</h3>
+        <p>Windows, macOS, Linux, a Chromebook, a tablet: if it has a modern browser, it can print. On a phone, printing another label from a template works well, though you wouldn't want to design one from scratch there.</p>
+      </div>
+      <div>
+        <h3>One set of templates for the whole house</h3>
+        <p>Templates and the print queue live on your server, so every browser sees the same ones and nobody has to email a file around. They are plain JSON files in one folder, which you back up by copying it.</p>
+      </div>
+      <div>
         <h3>Small enough to read</h3>
-        <p>One Python process using only the standard library. No database, no build step, no telemetry. Templates are JSON files on your disk. MIT licensed.</p>
+        <p>One Python process using only the standard library. No database and no build step. The source is open under the MIT licence, so you can check every claim on this page.</p>
+      </div>
+      <div>
+        <h3>Honest about what it isn't</h3>
+        <p>PeelPrint is for roll-fed thermal printers. It doesn't print sheets of labels on A4 or Letter paper, and a desktop label program is the better tool for that.</p>
       </div>
     </div>
-
-    <div class="table-scroll">
-      <table class="compare">
-        <thead>
-          <tr><th></th><th>PeelPrint</th><th>A printer maker's desktop app</th><th>A general desktop label program</th></tr>
-        </thead>
-        <tbody>
-          <tr><th>Where you can print from</th><td>Any computer on your network, in a browser</td><td>Often only the computer the printer is plugged into by USB</td><td>Any computer it is installed on that has the printer set up</td></tr>
-          <tr><th>Installed on</th><td>One server; nothing on the computers you print from</td><td>Each computer</td><td>Each computer</td></tr>
-          <tr><th>Operating systems</th><td>Print from anything with a modern browser. The server runs wherever Python does, usually a small Linux machine.</td><td>Usually Windows and macOS, rarely Linux</td><td>Varies; some are for one system only</td></tr>
-          <tr><th>Printing from a phone</th><td>Yes, in the phone's browser: printing from a template works well, designing from scratch is cramped. Or send a photo to an AI assistant.</td><td>Sometimes, with a separate phone app</td><td>Rarely</td></tr>
-          <tr><th>Printers</th><td>Anything CUPS or IPP can drive</td><td>Usually that maker's own</td><td>Whatever the computer can print to</td></tr>
-          <tr><th>Templates are kept</th><td>On your server, shared by every browser</td><td>Usually in files on one computer, or in the maker's cloud</td><td>Usually in files on one computer</td></tr>
-          <tr><th>Account needed</th><td>No</td><td>Sometimes</td><td>Rarely</td></tr>
-          <tr><th>Collects data about your use</th><td>No. There is no telemetry, and the server contacts nothing but your printers.</td><td>Often, with usage reporting switched on until you turn it off</td><td>Varies</td></tr>
-          <tr><th>Roll-fed thermal labels</th><td>Yes, that is all it does</td><td>Yes</td><td>Sometimes</td></tr>
-          <tr><th>Sheets of labels</th><td>No</td><td>Sometimes</td><td>Usually, and often very well</td></tr>
-          <tr><th>AI assistant</th><td>Yes, through an MCP server</td><td>Rarely</td><td>Rarely</td></tr>
-          <tr><th>Source code</th><td>Open, MIT licence</td><td>Usually closed</td><td>Varies</td></tr>
-        </tbody>
-      </table>
-    </div>
-    <p class="footnote">The second and third columns describe what is typical of that kind of software, not any particular product. Check the one you are considering.</p>
   </div>
 </section>
 
@@ -98,8 +91,31 @@
       <div><dt>Label sizes by name</dt><dd>Sizes come from the printer, and a built-in catalog names them, so you pick a product number instead of a pair of dimensions.</dd></div>
       <div><dt>A shared print queue</dt><dd>Add labels from any browser during the day, then print them all in one go.</dd></div>
       <div><dt>Light and dark themes</dt><dd>The label stays white either way, because that is how it prints.</dd></div>
-      <div><dt>An HTTP API</dt><dd>Everything the editor does goes through a small JSON API that your own scripts can use.</dd></div>
     </dl>
+  </div>
+</section>
+
+<section class="section" id="drive">
+  <div class="wrap">
+    <h2>Drive it how you want</h2>
+    <p class="intro">The editor, your own software and an AI assistant all use the same templates, the same print queue and the same printer.</p>
+    <div class="reasons three">
+      <div>
+        <h3>By hand, in a browser</h3>
+        <p>Open the page, pick a template or draw a new label, and press Print. This is how most labels get made.</p>
+        <p class="more"><a href="docs/printing.html">Printing</a></p>
+      </div>
+      <div>
+        <h3>From your own software</h3>
+        <p>PeelPrint has a plain HTTP API. If you run a small business, your order system can add a shipping label or a serial-number sticker to the print queue with one request, filled in from a template, ready for someone to press Print all. A script that draws its own bitmap can print it with nobody there.</p>
+        <p class="more"><a href="docs/api.html">The HTTP API</a></p>
+      </div>
+      <div>
+        <h3>By asking an AI assistant</h3>
+        <p>Connect an assistant such as Claude through the MCP server and describe the label you want, or send it a photo. It designs the label, checks the result and queues it, or prints it if you allow that.</p>
+        <p class="more"><a href="assistant.html">Labels from an assistant</a></p>
+      </div>
+    </div>
   </div>
 </section>
 
@@ -119,7 +135,7 @@
 <section class="section" id="assistant">
   <div class="wrap split">
     <div>
-      <h2>Or ask for a label</h2>
+      <h2>Ask for a label</h2>
       <p class="intro">PeelPrint comes with an optional MCP server, so an AI assistant such as Claude can design a label, look at the exact bitmap, fix what doesn't fit and put it in the print queue.</p>
       <p class="intro">By default the assistant can only queue labels. A person presses Print.</p>
       <div class="actions"><a class="btn" href="assistant.html">See how it works</a></div>

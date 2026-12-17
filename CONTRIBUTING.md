@@ -158,8 +158,8 @@ python3 -m http.server -d _site 8000  # then open http://localhost:8000/
 - Gallery labels are templates in `site/gallery/`. After changing one, run
   `node site/render_gallery.mjs` (it needs `npm ci` in `mcp/`) and commit the
   pictures it draws.
-- Comparisons with other software describe kinds of software, never a named
-  product.
+- When the site compares PeelPrint with other software, it describes kinds
+  of software, never a named product.
 
 ## Adding label stock
 
