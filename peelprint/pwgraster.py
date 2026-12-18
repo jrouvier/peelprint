@@ -1,4 +1,4 @@
-"""Write (and, for tests and inspection, read) single-page PWG raster files.
+"""Write (and, for tests and inspection, read) PWG raster files.
 
 PWG raster (PWG 5102.4) is the format IPP Everywhere printers must accept.  It
 carries the bitmap itself, so nothing is re-rendered on the way to the print
@@ -25,7 +25,9 @@ __all__ = [
     "gray8_to_onebit",
     "onebit_to_gray8",
     "read_pwg",
+    "read_pwg_pages",
     "write_pwg",
+    "write_pwg_pages",
 ]
 
 RASTER_TYPES = ("black_1", "sgray_8")
@@ -125,6 +127,7 @@ def _header(
     dpi_x: int,
     dpi_y: int,
     page_size_name: str,
+    total_pages: int = 1,
 ) -> bytes:
     header = bytearray(HEADER_SIZE)
 
@@ -142,7 +145,7 @@ def _header(
     put(_OFF_COLOR_ORDER, 0)  # chunky
     put(_OFF_COLOR_SPACE, colorspace)
     put(_OFF_NUM_COLORS, 1)
-    put(_OFF_TOTAL_PAGE_COUNT, 1)
+    put(_OFF_TOTAL_PAGE_COUNT, total_pages)
     put(_OFF_CROSS_FEED_TRANSFORM, 1)
     put(_OFF_FEED_TRANSFORM, 1)
     put(_OFF_ALTERNATE_PRIMARY, 0x00FFFFFF)
@@ -168,52 +171,83 @@ def write_pwg(
     selects the output (``black_1`` or ``sgray_8``).  ``page_size_name`` is the
     PWG media keyword, recorded in the header's PageSizeName field.
     """
+    return write_pwg_pages(
+        [bitmap], width_px, height_px, encoding, dpi_x=dpi_x, dpi_y=dpi_y,
+        raster_type=raster_type, page_size_name=page_size_name,
+    )
+
+
+def write_pwg_pages(
+    bitmaps: list[bytes],
+    width_px: int,
+    height_px: int,
+    encoding: str,
+    *,
+    dpi_x: int,
+    dpi_y: int | None = None,
+    raster_type: str = "black_1",
+    page_size_name: str = "",
+) -> bytes:
+    """Return a PWG raster file with one page per bitmap, all the same size.
+
+    A label printer feeds the pages of one job without stopping between
+    them, where separate jobs would each feed (and on a DYMO, back up) on
+    their own.
+    """
     dpi_y = dpi_x if dpi_y is None else dpi_y
     if raster_type not in RASTER_TYPES:
         raise ValueError(f"unknown raster type {raster_type!r}")
+    if not bitmaps:
+        raise ValueError("a document needs at least one page")
     if width_px <= 0 or height_px <= 0:
         raise ValueError("bitmap dimensions must be positive")
     if dpi_x <= 0 or dpi_y <= 0:
         raise ValueError("resolution must be positive")
-    if len(bitmap) != bitmap_size(width_px, height_px, encoding):
-        raise ValueError(
-            f"bitmap is {len(bitmap)} bytes; a {width_px}x{height_px} {encoding} bitmap "
-            f"needs {bitmap_size(width_px, height_px, encoding)}"
-        )
-    bitmap = bytes(bitmap)
+    expected = bitmap_size(width_px, height_px, encoding)
+    for bitmap in bitmaps:
+        if len(bitmap) != expected:
+            raise ValueError(
+                f"bitmap is {len(bitmap)} bytes; a {width_px}x{height_px} {encoding} bitmap "
+                f"needs {expected}"
+            )
     if raster_type == "black_1":
-        if encoding == "gray8":
-            bitmap = gray8_to_onebit(bitmap, width_px, height_px)
         bits, colorspace = 1, COLORSPACE_BLACK
         stride = (width_px + 7) // 8
         # Padding bits past the last pixel must not look like ink.
         spare = stride * 8 - width_px
         mask = (0xFF << spare) & 0xFF if spare else 0xFF
     else:
-        if encoding == "1bit":
-            bitmap = onebit_to_gray8(bitmap, width_px, height_px)
         bits, colorspace = 8, COLORSPACE_SGRAY
         stride = width_px
         mask = 0xFF
+    header = _header(
+        width_px, height_px, bits, colorspace, int(dpi_x), int(dpi_y), page_size_name,
+        total_pages=len(bitmaps),
+    )
 
     out = bytearray(SYNC_WORD)
-    out += _header(width_px, height_px, bits, colorspace, int(dpi_x), int(dpi_y), page_size_name)
-
-    y = 0
-    while y < height_px:
-        line = bitmap[y * stride : (y + 1) * stride]
-        if mask != 0xFF:
-            line = line[:-1] + bytes((line[-1] & mask,))
-        repeat = 1
-        while (
-            repeat < 256
-            and y + repeat < height_px
-            and _same_line(bitmap, y + repeat, stride, mask, line)
-        ):
-            repeat += 1
-        out.append(repeat - 1)
-        out += _pack_line(line)
-        y += repeat
+    for bitmap in bitmaps:
+        bitmap = bytes(bitmap)
+        if raster_type == "black_1" and encoding == "gray8":
+            bitmap = gray8_to_onebit(bitmap, width_px, height_px)
+        elif raster_type == "sgray_8" and encoding == "1bit":
+            bitmap = onebit_to_gray8(bitmap, width_px, height_px)
+        out += header
+        y = 0
+        while y < height_px:
+            line = bitmap[y * stride : (y + 1) * stride]
+            if mask != 0xFF:
+                line = line[:-1] + bytes((line[-1] & mask,))
+            repeat = 1
+            while (
+                repeat < 256
+                and y + repeat < height_px
+                and _same_line(bitmap, y + repeat, stride, mask, line)
+            ):
+                repeat += 1
+            out.append(repeat - 1)
+            out += _pack_line(line)
+            y += repeat
     return bytes(out)
 
 
@@ -234,9 +268,27 @@ def read_pwg(data: bytes) -> tuple[dict, bytes]:
     """
     if data[:4] != SYNC_WORD:
         raise ValueError("not a PWG raster file (bad sync word)")
-    if len(data) < 4 + HEADER_SIZE:
+    header, bitmap, _ = _read_page(data, 4)
+    return header, bitmap
+
+
+def read_pwg_pages(data: bytes) -> list[tuple[dict, bytes]]:
+    """Decode every page of a PWG raster file, as :func:`read_pwg` does the first."""
+    if data[:4] != SYNC_WORD:
+        raise ValueError("not a PWG raster file (bad sync word)")
+    pages = []
+    pos = 4
+    while pos < len(data):
+        header, bitmap, pos = _read_page(data, pos)
+        pages.append((header, bitmap))
+    return pages
+
+
+def _read_page(data: bytes, start: int) -> tuple[dict, bytes, int]:
+    """One page from ``start``: ``(header, bitmap, offset after the page)``."""
+    if len(data) < start + HEADER_SIZE:
         raise ValueError("truncated PWG raster header")
-    raw = data[4 : 4 + HEADER_SIZE]
+    raw = data[start : start + HEADER_SIZE]
 
     def get(offset: int) -> int:
         return struct.unpack_from(">I", raw, offset)[0]
@@ -269,7 +321,7 @@ def read_pwg(data: bytes) -> tuple[dict, bytes]:
         raise ValueError("implausible PWG raster dimensions")
 
     rows = bytearray()
-    pos = 4 + HEADER_SIZE
+    pos = start + HEADER_SIZE
     decoded = 0
     try:
         while decoded < height:
@@ -298,4 +350,4 @@ def read_pwg(data: bytes) -> tuple[dict, bytes]:
             decoded += repeat
     except IndexError:
         raise ValueError("truncated PWG raster data") from None
-    return header, bytes(rows)
+    return header, bytes(rows), pos

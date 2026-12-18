@@ -89,8 +89,19 @@ A batch is rendered completely before the first label is sent.
 - Text that does not fit its box, and anything too close to the edge of the
   printable area, show as warnings under the preview.
 
-Labels are then sent one job at a time. If the run is stopped or the printer
-fails part-way, the message says how many were printed.
+Labels are then sent to the printer together, as one job of several pages
+(a long batch as a few), so the printer feeds them one after another instead
+of stopping after each label. If the run is stopped or the printer fails
+part-way, the message says how many were printed.
+
+## Changing the label roll
+
+PeelPrint remembers the label size each printer last printed on, and takes it
+to be the roll that is loaded. Printing a label of another size first asks
+you to **Change the label roll**: load the new roll, then press **Roll
+changed, print**. The same applies to calibration and test labels, and to
+labels printed by an AI assistant over [MCP](mcp.md), which is told to ask
+you before it goes on.
 
 ## Afterwards
 

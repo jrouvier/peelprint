@@ -48,7 +48,7 @@ export async function createServer({ client, allowPrint = false }) {
   const core = await loadCore();
   const { model, vars: varsModule, preflight, geometry } = core;
   const assets = new AssetCache(client);
-  const server = new McpServer({ name: 'peelprint', version: VERSION }, { instructions: INSTRUCTIONS + (allowPrint ? '\nPrinting is enabled: print_label and print_queue send labels to a real printer. Only print when the user asked for it.' : '') });
+  const server = new McpServer({ name: 'peelprint', version: VERSION }, { instructions: INSTRUCTIONS + (allowPrint ? '\nPrinting is enabled: print_label and print_queue send labels to a real printer. Only print when the user asked for it. When a reply says the label roll must be changed, ask the user to load it and wait for their answer: pass label_roll_confirmed: true only after they confirm.' : '') });
 
   const tool = (name, config, handler) => server.registerTool(name, config, async (args) => {
     try {
@@ -165,11 +165,34 @@ export async function createServer({ client, allowPrint = false }) {
   }
 
   /** The print body for a rendered label, after the same checks the web app makes. */
-  function printBody(r, template, { slug, vars, n, copies, queueId = null }) {
+  /** One rendered label as a page of a print job (see preflight.JobBatcher). */
+  function jobPage(r, template, { slug, vars, n, copies, queueId = null }) {
     const recordSerial = varsModule.checkVariables(template).builtins.includes('n');
-    return preflight.printRequest(r.bitmap, r.geo, {
-      copies, jobName: template.name, vars: recordSerial ? { ...vars, n } : vars, slug, queueId,
+    return preflight.jobPage(r.bitmap, r.geo, {
+      copies, vars: recordSerial ? { ...vars, n } : vars, slug, queueId, name: template.name,
     });
+  }
+
+  const ROLL_ARG = 'label_roll_confirmed';
+
+  /**
+   * Send one job. The printer last printed on another label size: the roll
+   * has to be changed first, which only the person at the printer can do,
+   * so the call fails with what to ask them (unless they already confirmed).
+   */
+  async function sendJob(printer, job, { confirmed = false, tool }) {
+    const body = confirmed ? { ...job.body, confirm_media: job.media } : job.body;
+    try {
+      return await client.print(printer.id, body);
+    } catch (e) {
+      if (e.code !== 'media_change') throw e;
+      const from = e.body?.loaded_media_name ?? 'another size of';
+      throw new ToolError(
+        `Not printed: ${printer.name} last printed on ${from} labels, and the next labels are ${job.mediaName}. ` +
+        `Ask the user to load a roll of ${job.mediaName} labels and to tell you when it is in. Only after they confirm, call ${tool} again with ${ROLL_ARG}: true.`,
+        { loaded_media: e.body?.loaded_media ?? null, loaded_media_name: e.body?.loaded_media_name ?? null, media: job.media, media_name: job.mediaName },
+      );
+    }
   }
 
   // -- reading -------------------------------------------------------------
@@ -477,6 +500,7 @@ export async function createServer({ client, allowPrint = false }) {
       n: z.number().int().min(0).optional(),
       printer: z.string().optional(),
       allow_soft_issues: z.boolean().optional(),
+      [ROLL_ARG]: z.boolean().optional().describe('Set only after the user has confirmed that the label roll in the printer was changed to this label size (the reply asks for it when the size changes).'),
     }),
     annotations: { destructiveHint: false, openWorldHint: true },
   }, async (args) => {
@@ -492,17 +516,20 @@ export async function createServer({ client, allowPrint = false }) {
     if (soft.length && !args.allow_soft_issues) {
       throw new ToolError('Not printed: the label may not come out as intended. Fix these, or call again with allow_soft_issues: true.', { soft_issues: issueText(soft) });
     }
-    const res = await client.print(printer.id, printBody(r, template, { slug, vars, n, copies: args.copies ?? 1 }));
+    const batcher = new preflight.JobBatcher({ jobName: template.name });
+    batcher.add(jobPage(r, template, { slug, vars, n, copies: args.copies ?? 1 }));
+    const res = await sendJob(printer, batcher.flush(), { confirmed: args[ROLL_ARG], tool: 'print_label' });
     return json({ printed: true, printer: printer.id, job_id: res.job_id, job_state: res.job_state, copies: res.copies, warnings: r.warnings.map((w) => w.message) });
   });
 
   tool('print_queue', {
     title: 'Print the queue',
-    description: 'Print queued labels (all, or the given ids) in order on a real printer. Every label is rendered and checked first: nothing is sent if any has a hard issue, or a soft issue unless allow_soft_issues is true. Printed labels leave the queue, so calling it again after a failure resumes with what is left.',
+    description: 'Print queued labels (all, or the given ids) on a real printer, one label size per call. Every label is rendered and checked first: nothing is sent if any has a hard issue, or a soft issue unless allow_soft_issues is true. The labels of one size go out as one job, starting with the size of the roll in the printer; labels of other sizes stay queued, and the reply says which roll to ask the user to load before calling again. Printed labels leave the queue, so calling it again also resumes after a failure.',
     inputSchema: z.object({
       ids: z.array(z.string()).optional().describe('Queue ids to print (default: the whole queue).'),
       printer: z.string().optional(),
       allow_soft_issues: z.boolean().optional(),
+      [ROLL_ARG]: z.boolean().optional().describe('Set only after the user has confirmed that the label roll in the printer was changed to the size this call prints (a reply asks for it when the size changes).'),
     }),
     annotations: { destructiveHint: false, openWorldHint: true },
   }, async (args) => {
@@ -524,31 +551,64 @@ export async function createServer({ client, allowPrint = false }) {
     if (report.soft.length && !args.allow_soft_issues) {
       throw new ToolError('Nothing was printed: some labels may not come out as intended. Fix them, or call again with allow_soft_issues: true.', { problems: preflight.issueLines(report.soft, items.length, 50, { noun: 'Item' }) });
     }
+    // One label size per call: the roll in the printer first, if any of
+    // the labels are for it; the rest wait for the roll to be changed.
+    const mediaOf = (item) => rendered.get(item.id).geo.media?.keyword ?? '';
+    const [group, ...later] = preflight.groupByMedia(items, mediaOf, printer.loaded_media?.media ?? null);
+    const batcher = new preflight.JobBatcher();
+    const jobs = [];
+    for (const item of group.items) {
+      jobs.push(...batcher.add(jobPage(rendered.get(item.id), item.template, {
+        slug: item.slug, vars: item.vars ?? {}, n: item.n ?? 1, copies: item.copies ?? 1, queueId: item.id,
+      })));
+    }
+    jobs.push(batcher.flush());
     const sent = [];
     const skipped = [];
-    for (const item of items) {
-      const r = rendered.get(item.id);
+    for (const [index, job] of jobs.entries()) {
+      let res;
       try {
-        const res = await client.print(printer.id, printBody(r, item.template, {
-          slug: item.slug, vars: item.vars ?? {}, n: item.n ?? 1, copies: item.copies ?? 1, queueId: item.id,
-        }));
-        sent.push({ id: item.id, name: item.name, job_id: res.job_id });
+        // Only the first job can meet another roll; later ones are the same size.
+        res = await sendJob(printer, job, { confirmed: args[ROLL_ARG], tool: 'print_queue' });
       } catch (e) {
         if (e.code === 'queue_item_not_found') {
-          skipped.push({ id: item.id, reason: 'no longer queued (printed or removed elsewhere)' });
+          for (const label of job.labels) skipped.push({ id: label.page.queue_id, reason: 'no longer queued (printed or removed elsewhere)' });
           continue;
         }
+        if (e instanceof ToolError && index === 0) throw e;
         return {
           isError: true,
           content: [text({
-            error: `Stopped after ${sent.length} of ${items.length} labels: ${e.message}`,
-            sent, skipped, not_sent: items.slice(items.indexOf(item)).map((i) => i.id),
+            error: `Stopped after ${sent.length} of ${group.items.length} labels: ${e.message}`,
+            sent, skipped, not_sent: jobs.slice(index).flatMap((j) => j.labels.map((l) => l.page.queue_id)),
             note: 'Printed labels have left the queue; call print_queue again to resume with the rest.',
           })],
         };
       }
+      const gone = new Set(res.queue_skipped ?? []);
+      for (const label of job.labels) {
+        const id = label.page.queue_id;
+        const item = items.find((i) => i.id === id);
+        if (gone.has(id)) skipped.push({ id, reason: 'no longer queued (printed or removed elsewhere)' });
+        else sent.push({ id, name: item?.name, job_id: res.job_id });
+      }
     }
-    return json({ printed: sent.length, printer: printer.id, sent, skipped: skipped.length ? skipped : undefined, ids_not_found: missing.length ? missing : undefined });
+    const reply = {
+      printed: sent.length, printer: printer.id, label_size: group.items.length ? jobs[0].mediaName : null,
+      jobs: [...new Set(sent.map((s) => s.job_id))].length, sent,
+      skipped: skipped.length ? skipped : undefined, ids_not_found: missing.length ? missing : undefined,
+    };
+    if (later.length) {
+      const next = later[0];
+      const nextName = rendered.get(next.items[0].id).geo.media?.name ?? next.media;
+      reply.still_queued = later.map((g) => ({
+        label_size: rendered.get(g.items[0].id).geo.media?.name ?? g.media, count: g.items.length, ids: g.items.map((i) => i.id),
+      }));
+      reply.next_step = `${later.reduce((sum, g) => sum + g.items.length, 0)} label(s) of other sizes are still queued. ` +
+        `Ask the user to load a roll of ${nextName} labels and to tell you when it is in; then call print_queue again with ${ROLL_ARG}: true` +
+        (args.ids ? ' and the same ids.' : '.');
+    }
+    return json(reply);
   });
 
   return server;

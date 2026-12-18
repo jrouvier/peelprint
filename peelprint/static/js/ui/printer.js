@@ -153,7 +153,7 @@ export function openCalibration(app, printerId, { firstRun = false } = {}) {
       printBtn.disabled = true;
       status.textContent = 'Sending the calibration label…';
       try {
-        const res = await api.calibrate(printer.id, media ? { pattern: 'arrow', media } : { pattern: 'arrow' });
+        const res = await app.calibrate(printer, media ? { pattern: 'arrow', media } : { pattern: 'arrow' });
         if (res.arrow_to_feed_rotation) mapping = res.arrow_to_feed_rotation;
         status.textContent = `Calibration label sent (job ${res.job_id}). When it is out, answer below.`;
         picker.disabled = false;
@@ -314,7 +314,7 @@ export function openPrinterSettings(app, printerId) {
           const body = { pattern };
           if (testMedia) body.media = testMedia;
           if (testFormat) body.format = testFormat;
-          const res = await api.calibrate(printerId, body);
+          const res = await app.calibrate(p, body);
           app.emit('printed');
           toast(`${pattern === 'pixels' ? 'Pixel test' : 'Calibration label'} sent as ${res.format === 'pdf' ? 'PDF' : 'PWG raster'} (job ${res.job_id})`, {
             kind: 'success', detail: `${res.width_px} × ${res.height_px} dots at ${res.dpi.x} dpi`,

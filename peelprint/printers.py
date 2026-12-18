@@ -758,7 +758,7 @@ class PrinterRegistry:
     def submit(
         self,
         printer_id: str,
-        bitmap: bytes,
+        bitmap: bytes | list[bytes],
         width_px: int,
         height_px: int,
         encoding: str,
@@ -769,7 +769,14 @@ class PrinterRegistry:
         dpi: Any = None,
         format_override: str | None = None,
     ) -> dict:
-        """Wrap a page-orientation bitmap in a document and send it as a Print-Job."""
+        """Wrap page-orientation bitmaps in a document and send it as one Print-Job.
+
+        ``bitmap`` is one bitmap, or a list of them of the same size: each is a
+        page of the job, so a label printer feeds them without stopping.
+        """
+        pages = [bitmap] if isinstance(bitmap, (bytes, bytearray, memoryview)) else list(bitmap)
+        if not pages:
+            raise PrintRequestError("bitmap_invalid", "a print job needs at least one page")
         entry = self.get(printer_id)
         capabilities = self.capabilities(printer_id)
         settings = self.settings(entry)
@@ -803,15 +810,16 @@ class PrinterRegistry:
                 "copies_invalid", f"copies must be at most {copies_max} for this printer"
             )
 
-        _check_bitmap(bitmap, width_px, height_px, encoding)
+        for page in pages:
+            _check_bitmap(page, width_px, height_px, encoding)
         _check_size(item, width_px, height_px, resolution)
 
         fmt = choose_format(format_override or settings["format"], capabilities["formats"],
                             entry.name)
         raster_type = None
         if fmt == "pdf":
-            document = pdf.write_pdf(
-                bitmap, width_px, height_px, encoding, dpi_x=resolution["x"], dpi_y=resolution["y"]
+            document = pdf.write_pdf_pages(
+                pages, width_px, height_px, encoding, dpi_x=resolution["x"], dpi_y=resolution["y"]
             )
         else:
             allowed = capabilities["raster_resolutions"]
@@ -823,8 +831,8 @@ class PrinterRegistry:
                     f"not {_dpi_text(resolution)}",
                 )
             raster_type = self._raster_type(capabilities)
-            document = pwgraster.write_pwg(
-                bitmap,
+            document = pwgraster.write_pwg_pages(
+                pages,
                 width_px,
                 height_px,
                 encoding,
@@ -851,8 +859,8 @@ class PrinterRegistry:
             raise PrinterUnavailable(public_error(exc)) from exc
 
         log.info(
-            "printed job %s on %s: %s, %dx%d px, %s, copies=%d",
-            result.job_id, printer_id, fmt, width_px, height_px, media, copies,
+            "printed job %s on %s: %s, %d page(s) of %dx%d px, %s, copies=%d",
+            result.job_id, printer_id, fmt, len(pages), width_px, height_px, media, copies,
         )
         return {
             "job_id": result.job_id,
@@ -868,6 +876,7 @@ class PrinterRegistry:
             "document_bytes": len(document),
             "media": media,
             "copies": copies,
+            "pages": len(pages),
             "dpi": resolution,
             "width_px": width_px,
             "height_px": height_px,

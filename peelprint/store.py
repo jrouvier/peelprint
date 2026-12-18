@@ -7,6 +7,7 @@ Layout under the data directory (DESIGN.md, D7)::
     settings.json            settings changed in the UI
     history.jsonl            the last N print jobs, one JSON object per line
     queue.json               the shared print queue (labels waiting to print)
+    loaded_media.json        the label size each printer printed on last
 
 Every write goes to a temporary file in the same directory and is then renamed
 over the target, so a crash or a full disk never leaves a half-written file.
@@ -569,6 +570,7 @@ class Store:
         self.settings_path = self.data_dir / "settings.json"
         self.history_path = self.data_dir / "history.jsonl"
         self.queue_path = self.data_dir / "queue.json"
+        self.loaded_media_path = self.data_dir / "loaded_media.json"
         self.history_limit = history_limit
         self._lock = threading.RLock()
         #: Signature of the unreadable settings.json last complained about.
@@ -791,6 +793,44 @@ class Store:
             payload = strict_dumps(data, indent=2, sort_keys=True) + "\n"
             atomic_write(self.settings_path, payload.encode("utf-8"))
             return result
+
+    # -- loaded media --------------------------------------------------------
+    #
+    # The label size each printer last printed on stands for the roll that is
+    # in it: a print on another size has to be confirmed first (DESIGN.md D12).
+
+    def _read_loaded_media(self) -> dict:
+        try:
+            data = strict_loads(self.loaded_media_path.read_bytes())
+        except FileNotFoundError:
+            return {}
+        except (OSError, ValueError) as exc:
+            log.warning("ignoring unreadable %s: %s", self.loaded_media_path, exc)
+            return {}
+        return data if isinstance(data, dict) else {}
+
+    def loaded_media(self, printer_id: str) -> dict | None:
+        """``{"media": keyword, "name": ..., "time": ...}`` last printed on, or None."""
+        with self._lock:
+            entry = self._read_loaded_media().get(printer_id)
+        if isinstance(entry, dict) and isinstance(entry.get("media"), str):
+            return entry
+        return None
+
+    def set_loaded_media(self, printer_id: str, media: str, name: str | None = None) -> None:
+        """Record that ``printer_id`` has just printed on ``media``."""
+        with self._lock:
+            data = self._read_loaded_media()
+            current = data.get(printer_id)
+            if isinstance(current, dict) and current.get("media") == media:
+                return
+            data[printer_id] = {
+                "media": media,
+                "name": name,
+                "time": datetime.now(UTC).isoformat(timespec="seconds"),
+            }
+            payload = strict_dumps(data, indent=2, sort_keys=True) + "\n"
+            atomic_write(self.loaded_media_path, payload.encode("utf-8"))
 
     # -- history -----------------------------------------------------------
 

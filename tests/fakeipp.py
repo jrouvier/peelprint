@@ -514,16 +514,22 @@ class FakeIppServer:
         }
         if suffix == ".pwg":
             try:
-                header, bitmap = pwgraster.read_pwg(job.document)
+                pages = pwgraster.read_pwg_pages(job.document)
             except ValueError as exc:
                 info["pwg_error"] = str(exc)
             else:
-                info["pwg_header"] = _jsonable(header)
-                size = f"{header['width']} {header['height']}\n".encode()
-                if header["bits_per_pixel"] == 1:
-                    stem.with_suffix(".pbm").write_bytes(b"P4\n" + size + bitmap)
-                else:
-                    stem.with_suffix(".pgm").write_bytes(b"P5\n" + size + b"255\n" + bitmap)
+                info["pwg_header"] = _jsonable(pages[0][0])
+                info["pwg_pages"] = len(pages)
+                for number, (header, bitmap) in enumerate(pages, 1):
+                    # The first page keeps the plain name; later ones get -p2, -p3...
+                    page_stem = stem if number == 1 else stem.with_name(f"{stem.name}-p{number}")
+                    size = f"{header['width']} {header['height']}\n".encode()
+                    if header["bits_per_pixel"] == 1:
+                        page_stem.with_suffix(".pbm").write_bytes(b"P4\n" + size + bitmap)
+                    else:
+                        page_stem.with_suffix(".pgm").write_bytes(
+                            b"P5\n" + size + b"255\n" + bitmap
+                        )
         stem.with_suffix(".json").write_text(json.dumps(info, indent=2) + "\n", encoding="utf-8")
 
 

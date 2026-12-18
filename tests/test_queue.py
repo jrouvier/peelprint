@@ -170,3 +170,25 @@ def test_corrupt_queue_file_is_moved_aside(tmp_path):
     assert list(tmp_path.glob("queue.json.corrupt-*"))
     created, count = store.add_to_queue([store_module.validate_queue_item(item())])
     assert count == 1 and store.queue()[0] == created
+
+
+def test_one_job_of_queued_labels_skips_those_already_printed(client, fake):
+    created = client.post("/api/queue", {"items": [item(), item(), item()]}).json["items"]
+    ids = [c["id"] for c in created]
+    client.delete(f"/api/queue/{ids[1]}")  # printed elsewhere meanwhile
+    body = print_body()
+    del body["bitmap_b64"], body["copies"]
+    body["pages"] = [{"bitmap_b64": print_body()["bitmap_b64"], "queue_id": i} for i in ids]
+    reply = client.post("/api/printers/dymo/print", body)
+    assert reply.status == 200, reply.body
+    assert reply.json["labels"] == 2 and reply.json["queue_skipped"] == [ids[1]]
+    assert reply.json["queue_removed"] == [ids[0], ids[2]]
+    assert client.get("/api/queue").json["count"] == 0
+    assert len(fake.jobs) == 1 and fake.jobs[0].document.count(b"/Type /Page ") == 2
+
+    duplicate = {**body, "pages": [body["pages"][0], body["pages"][0]]}
+    assert client.post("/api/printers/dymo/print", duplicate).status == 422
+    # Every label gone: nothing is sent.
+    gone = client.post("/api/printers/dymo/print", body)
+    assert gone.status == 404 and gone.json["code"] == "queue_item_not_found"
+    assert len(fake.jobs) == 1

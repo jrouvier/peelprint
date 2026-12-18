@@ -119,3 +119,18 @@ def test_invalid_input_is_refused(args):
     bitmap, width, height, encoding, dpi = args
     with pytest.raises(ValueError):
         write_pdf(bitmap, width, height, encoding, dpi_x=dpi)
+
+
+def test_several_pages_share_identical_images():
+    from peelprint import pdf as pdf_module
+
+    a = bytes([0xF0]) * 20
+    b = bytes([0x0F]) * 20
+    document = pdf_module.write_pdf_pages([a, b, a], 8, 20, "1bit", dpi_x=300)
+    assert b"/Type /Pages /Kids [3 0 R 8 0 R 9 0 R] /Count 3" in document
+    assert document.count(b"/Subtype /Image") == 2
+    assert document.count(b"/Type /Page ") == 3
+    with pytest.raises(ValueError):
+        pdf_module.write_pdf_pages([], 8, 20, "1bit", dpi_x=300)
+    with pytest.raises(ValueError):
+        pdf_module.write_pdf_pages([a, b"\0"], 8, 20, "1bit", dpi_x=300)

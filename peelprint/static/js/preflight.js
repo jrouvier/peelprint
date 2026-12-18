@@ -113,27 +113,109 @@ export function issueLines(list, total, limit = 12, { noun = 'Row' } = {}) {
   return more > 0 ? [...lines.slice(0, limit), `…and ${more} more problem${more === 1 ? '' : 's'}`] : lines;
 }
 
+// ---------------------------------------------------------------- jobs ---
+//
+// Labels of one size are sent as one print job of several pages, which a
+// label printer feeds without stopping (or, on a DYMO, backing up) between
+// them. A job holds labels with the same media, bitmap size and resolution,
+// and stays under the server's limits on a print request.
+
+/** Characters of base64 bitmap data per job: below the 4 MB print request limit. */
+export const MAX_JOB_CHARS = 3_000_000;
+/** Labels per job, copies included (the server's limit). */
+export const MAX_JOB_PAGES = 500;
+
 /**
- * The JSON body of POST /api/printers/{id}/print for one rendered label.
- * `bitmap` is the design-orientation 1-bit bitmap from renderDetailed();
- * it is turned into page orientation by `geo.rotation` here.
- * opts: { copies, jobName, vars, slug, format, queueId }
+ * One rendered label, ready to join a job. `bitmap` is the design-orientation
+ * 1-bit bitmap from renderDetailed(); it is turned into page orientation by
+ * `geo.rotation` here. opts: { copies, vars, slug, queueId, name }.
  */
-export function printRequest(bitmap, geo, { copies = 1, jobName = 'PeelPrint label', vars = {}, slug = null, format = null, queueId = null } = {}) {
+export function jobPage(bitmap, geo, { copies = 1, vars = {}, slug = null, queueId = null, name = null } = {}) {
   const upload = prepareUpload(bitmap, { feedRotation: geo.rotation, encoding: '1bit' });
-  const body = {
+  const page = { bitmap_b64: upload.bitmap_b64, copies, vars: { ...vars } };
+  if (slug) page.template = slug;
+  if (queueId) page.queue_id = queueId;
+  return {
+    page,
+    name,
     media: geo.media.keyword,
+    mediaName: geo.media.name ?? geo.media.keyword,
     width_px: upload.width_px,
     height_px: upload.height_px,
-    bitmap_b64: upload.bitmap_b64,
     encoding: upload.encoding,
-    copies,
-    job_name: jobName,
-    vars: { ...vars },
+    dpi: geo.dpiParam ?? null,
+    key: JSON.stringify([geo.media.keyword, upload.width_px, upload.height_px, upload.encoding, geo.dpiParam ?? null]),
   };
-  if (slug) body.template = slug;
-  if (geo.dpiParam) body.dpi = geo.dpiParam;
-  if (format) body.format = format;
-  if (queueId) body.queue_id = queueId;
-  return body;
+}
+
+/**
+ * Collects jobPage()s into print request bodies. add() returns the bodies
+ * that are complete (a job is closed when the next label has another size or
+ * would not fit); flush() returns the last one. opts: { jobName, format }.
+ * Each body carries `labels` (the jobPage()s in it) for the caller; it is
+ * not sent (see requestBody).
+ */
+export class JobBatcher {
+  constructor({ jobName = null, format = null, maxChars = MAX_JOB_CHARS, maxPages = MAX_JOB_PAGES } = {}) {
+    this.jobName = jobName;
+    this.format = format;
+    this.maxChars = maxChars;
+    this.maxPages = maxPages;
+    this.current = [];
+    this.chars = 0;
+    this.count = 0;
+  }
+
+  add(label) {
+    const out = [];
+    const size = label.page.bitmap_b64.length;
+    const copies = label.page.copies ?? 1;
+    if (this.current.length && (label.key !== this.current[0].key || this.chars + size > this.maxChars || this.count + copies > this.maxPages)) {
+      out.push(this.flush());
+    }
+    this.current.push(label);
+    this.chars += size;
+    this.count += copies;
+    return out;
+  }
+
+  flush() {
+    if (!this.current.length) return null;
+    const labels = this.current;
+    this.current = [];
+    this.chars = 0;
+    this.count = 0;
+    const first = labels[0];
+    const names = new Set(labels.map((l) => l.name).filter(Boolean));
+    const body = {
+      media: first.media,
+      width_px: first.width_px,
+      height_px: first.height_px,
+      encoding: first.encoding,
+      job_name: this.jobName ?? (names.size === 1 ? [...names][0] : `PeelPrint (${labels.length} labels)`),
+      pages: labels.map((l) => l.page),
+    };
+    if (first.dpi) body.dpi = first.dpi;
+    if (this.format) body.format = this.format;
+    return { body, labels, media: first.media, mediaName: first.mediaName };
+  }
+}
+
+/**
+ * Orders labels so the ones on the loaded roll come first, then each other
+ * size in the order it first appears; within a size, the given order is
+ * kept. `mediaOf(item)` names an item's media keyword. Returns
+ * [{ media, items }].
+ */
+export function groupByMedia(items, mediaOf, loaded = null) {
+  const groups = new Map();
+  for (const item of items) {
+    const media = mediaOf(item);
+    if (!groups.has(media)) groups.set(media, []);
+    groups.get(media).push(item);
+  }
+  const list = [...groups].map(([media, list]) => ({ media, items: list }));
+  const at = list.findIndex((g) => g.media === loaded);
+  if (at > 0) list.unshift(...list.splice(at, 1));
+  return list;
 }

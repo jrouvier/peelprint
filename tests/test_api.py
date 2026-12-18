@@ -63,6 +63,7 @@ def test_list_printers(client, fake):
     assert set(dymo) == {
         "id", "name", "uri", "source", "state", "state_reasons", "state_message",
         "accepting_jobs", "error", "fetched_at", "settings", "resolved", "capabilities",
+            "loaded_media",
     }
     assert dymo["id"] == "dymo" and dymo["source"] == "config"
     assert dymo["uri"] == fake.uri(DYMO_PATH)
@@ -203,11 +204,14 @@ def test_print_pdf_to_a_cups_queue(client, fake):
         "document_bytes": result["document_bytes"],
         "media": ADDRESS,
         "copies": 3,
+        "pages": 1,
+        "labels": 1,
         "dpi": {"x": 300, "y": 300},
         "width_px": W,
         "height_px": H,
         "job_name": "Pantry jar",
         "history_id": result["history_id"],
+        "history_ids": [result["history_id"]],
     }
     (job,) = fake.jobs
     assert job.document_format == "application/pdf"
@@ -843,3 +847,100 @@ def test_stock_catalog(client):
     }
     assert by_id["brother-dk-2205"]["length"] == "auto"
     assert by_id["brother-dk-2205"]["height_mm"] is None
+
+
+# -- several labels in one job, and the loaded roll ---------------------------
+
+
+def other_dymo_media(client) -> dict:
+    caps = client.get("/api/printers").json["printers"][0]["capabilities"]
+    return next(m for m in caps["media"] if m["keyword"] != ADDRESS and m["width_px"] < 1000)
+
+
+SHORT_B64 = base64.b64encode(onebit(W, 10)).decode()
+
+
+def pages_body(bitmaps: list[bytes], **overrides) -> dict:
+    body = print_body(**overrides)
+    del body["bitmap_b64"], body["copies"]
+    body["pages"] = [
+        {"bitmap_b64": base64.b64encode(b).decode(), "vars": {"i": str(i)}}
+        for i, b in enumerate(bitmaps)
+    ]
+    return body
+
+
+def test_pages_print_as_one_job_with_copies_as_repeated_pages(client, fake):
+    first, second = onebit(), patterns.pixel_pattern(W, H, "SECOND")
+    body = pages_body([first, second])
+    body["pages"][1]["copies"] = 2
+    reply = client.post("/api/printers/dymo/print", body)
+    assert reply.status == 200, reply.body
+    assert reply.json["pages"] == 3 and reply.json["labels"] == 2 and reply.json["copies"] == 1
+    (job,) = fake.jobs
+    assert job.attributes["copies"] == [1]
+    assert job.document.count(b"/Type /Page ") == 3
+    assert b"/Count 3" in job.document
+    history = client.get("/api/history").json["history"]
+    assert [(e["job_id"], e["copies"], e["vars"]) for e in history] == [
+        (1, 2, {"i": "1"}), (1, 1, {"i": "0"}),
+    ]
+
+    client.put("/api/printers/dymo/settings", {"format": "pwg-raster"})
+    assert client.post("/api/printers/dymo/print", pages_body([first, second])).status == 200
+    pages = pwgraster.read_pwg_pages(fake.jobs[1].document)
+    assert [bitmap for _, bitmap in pages] == [first, second]
+    assert all(header["total_page_count"] == 2 for header, _ in pages)
+
+
+@pytest.mark.parametrize(
+    ("change", "code"),
+    [
+        (lambda b: b.update(pages=[]), "invalid"),
+        (lambda b: b.update(bitmap_b64="AAAA"), "invalid"),
+        (lambda b: b["pages"][0].update(copies=0), "copies_invalid"),
+        (lambda b: b["pages"][0].update(bitmap_b64="%%"), "bitmap_invalid"),
+        (lambda b: b["pages"][1].update(bitmap_b64=SHORT_B64), "bitmap_invalid"),
+    ],
+)
+def test_pages_validation(client, fake, change, code):
+    body = pages_body([onebit(), onebit()])
+    change(body)
+    reply = client.post("/api/printers/dymo/print", body)
+    assert reply.status == 422 and reply.json["code"] == code, reply.body
+    assert fake.jobs == []
+
+
+def test_a_new_label_size_must_be_confirmed(client, fake):
+    other = other_dymo_media(client)
+    other_body = print_body(
+        onebit(other["width_px"], other["height_px"]),
+        media=other["keyword"], width_px=other["width_px"], height_px=other["height_px"],
+    )
+    # Nothing printed yet: no roll is known, so nothing to confirm.
+    assert client.post("/api/printers/dymo/print", print_body()).status == 200
+    dymo = client.get("/api/printers").json["printers"][0]
+    assert dymo["loaded_media"]["media"] == ADDRESS
+    assert dymo["loaded_media"]["name"] == "DYMO 30252 Address 1-1/8″ × 3-1/2″"
+    # The same size again needs nothing either.
+    assert client.post("/api/printers/dymo/print", print_body()).status == 200
+
+    refused = client.post("/api/printers/dymo/print", other_body)
+    assert refused.status == 409 and refused.json["code"] == "media_change"
+    assert refused.json["loaded_media"] == ADDRESS and refused.json["media"] == other["keyword"]
+    assert other["name"] in refused.json["error"]
+    # Confirming another size than the one asked for does not count.
+    wrong = client.post("/api/printers/dymo/print", {**other_body, "confirm_media": ADDRESS})
+    assert wrong.status == 409
+    assert len(fake.jobs) == 2
+
+    ok = client.post("/api/printers/dymo/print", {**other_body, "confirm_media": other["keyword"]})
+    assert ok.status == 200, ok.body
+    loaded = client.get("/api/printers").json["printers"][0]["loaded_media"]
+    assert loaded["media"] == other["keyword"]
+    # Calibration labels feed from the same roll.
+    assert client.post("/api/printers/dymo/calibrate", {"media": ADDRESS}).status == 409
+    assert client.post(
+        "/api/printers/dymo/calibrate", {"media": ADDRESS, "confirm_media": ADDRESS}
+    ).status == 200
+    assert client.post("/api/printers/dymo/print", print_body()).status == 200

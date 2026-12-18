@@ -5,12 +5,14 @@
 // Content-Type: application/json, which the server's CSRF check requires.
 
 export class ApiError extends Error {
-  constructor(message, { status = 0, code = 'network', retryAfter = null } = {}) {
+  constructor(message, { status = 0, code = 'network', retryAfter = null, body = null } = {}) {
     super(message);
     this.name = 'ApiError';
     this.status = status;
     this.code = code;
     this.retryAfter = retryAfter;
+    /** The whole JSON error object, for errors that carry more than a message. */
+    this.body = body;
   }
 }
 
@@ -42,6 +44,7 @@ async function request(method, path, body, { raw = null, signal, headers = null,
       status: res.status,
       code: (data && data.code) || 'http',
       retryAfter: Number.isFinite(retry) && retry > 0 ? retry : null,
+      body: data,
     });
   }
   // `etag: true` asks for the entity tag as well: { data, etag }.

@@ -178,3 +178,19 @@ def test_read_rejects_garbage():
     good = write_pwg(random_bitmap(64, 8), 64, 8, "1bit", dpi_x=300)
     with pytest.raises(ValueError):
         read_pwg(good[:-3])
+
+
+def test_several_pages():
+    from peelprint import pwgraster as pwg
+
+    a = bytes([0xF0]) * 20
+    b = bytes([0x0F]) * 20
+    data = pwg.write_pwg_pages([a, b, a], 8, 20, "1bit", dpi_x=300, page_size_name="x")
+    pages = pwg.read_pwg_pages(data)
+    assert [bitmap for _, bitmap in pages] == [a, b, a]
+    assert [header["total_page_count"] for header, _ in pages] == [3, 3, 3]
+    assert pwg.read_pwg(data)[1] == a
+    gray = pwg.write_pwg_pages([a, b], 8, 20, "1bit", dpi_x=300, raster_type="sgray_8")
+    assert [bitmap for _, bitmap in pwg.read_pwg_pages(gray)] == [
+        pwg.onebit_to_gray8(a, 8, 20), pwg.onebit_to_gray8(b, 8, 20),
+    ]

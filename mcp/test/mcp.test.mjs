@@ -417,9 +417,63 @@ describe('Streamable HTTP, printing enabled', () => {
     assert.equal((await call(client, 'list_queue')).data.count, 0);
     const history = (await (await fetch(`${baseUrl}/api/history`)).json()).history;
     assert.equal(history.filter((h) => h.queue_id).length, ids.length);
-    assert.equal(readdirSync(jobsDir).filter((f) => f.endsWith('.json')).length, ids.length + 1);
+    // print_label's job, then every queued label (one size) in one job.
+    assert.ok(ids.length > 1);
+    assert.equal(printed.data.jobs, 1);
+    assert.equal(readdirSync(jobsDir).filter((f) => f.endsWith('.json')).length, 2);
 
     const empty = await call(client, 'print_queue', {});
     assert.equal(empty.isError, true);
+  });
+
+  test('labels of another size wait for the roll to be changed', async () => {
+    const printers = (await (await fetch(`${baseUrl}/api/printers`)).json()).printers;
+    const dymo = printers.find((p) => p.id === 'dymo') ?? printers[0];
+    assert.match(dymo.loaded_media.name, /30252/);
+    // Another DYMO size, in design (landscape) orientation.
+    const other = dymo.capabilities.media.find((m) => /DYMO/.test(m.name) && !/30252/.test(m.name) && m.width_mm < m.height_mm);
+    const otherTemplate = () => ({
+      ...fromScratch(), name: 'Small tag',
+      media: { width_mm: other.height_mm, height_mm: other.width_mm, stock: null },
+      objects: [{ id: 'o1', type: 'text', x: 3, y: 3, w: 20, h: 6, text: '{{item}}', font: 'Inter', size_pt: 10 }],
+    });
+    const jobsBefore = readdirSync(jobsDir).filter((f) => f.endsWith('.json')).length;
+
+    const refused = await call(client, 'print_label', { template: otherTemplate(), vars: { item: 'A' } });
+    assert.equal(refused.isError, true);
+    assert.match(JSON.stringify(refused.data), /label_roll_confirmed: true/);
+
+    // A queue of two sizes: the loaded size prints as one job, the other waits.
+    await call(client, 'queue_labels', { items: [
+      { template: otherTemplate(), vars: { item: 'B' } },
+      { template: fromScratch(), vars: { item: 'C' } },
+      { template: fromScratch(), vars: { item: 'D' }, copies: 2 },
+    ] });
+    const first = await call(client, 'print_queue', {});
+    assert.equal(first.isError, false, JSON.stringify(first.data));
+    assert.equal(first.data.printed, 2);
+    assert.equal(first.data.jobs, 1);
+    assert.equal(first.data.still_queued.length, 1);
+    assert.equal(first.data.still_queued[0].count, 1);
+    assert.match(first.data.next_step, /label_roll_confirmed: true/);
+    assert.equal((await call(client, 'list_queue')).data.count, 1);
+
+    const unconfirmed = await call(client, 'print_queue', {});
+    assert.equal(unconfirmed.isError, true);
+    assert.equal((await call(client, 'list_queue')).data.count, 1);
+
+    const second = await call(client, 'print_queue', { label_roll_confirmed: true });
+    assert.equal(second.isError, false, JSON.stringify(second.data));
+    assert.equal(second.data.printed, 1);
+    assert.equal(second.data.still_queued, undefined);
+    assert.equal((await call(client, 'list_queue')).data.count, 0);
+    // Two jobs in all: the two labels of one size together, then the other.
+    assert.equal(readdirSync(jobsDir).filter((f) => f.endsWith('.json')).length, jobsBefore + 2);
+
+    // Back to the first size needs confirming too.
+    const back = await call(client, 'print_label', { template: fromScratch(), vars: { item: 'E' } });
+    assert.equal(back.isError, true);
+    const confirmed = await call(client, 'print_label', { template: fromScratch(), vars: { item: 'E' }, label_roll_confirmed: true });
+    assert.equal(confirmed.isError, false, JSON.stringify(confirmed.data));
   });
 });

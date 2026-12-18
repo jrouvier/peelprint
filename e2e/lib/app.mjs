@@ -1,7 +1,7 @@
 // Helpers for the end-to-end tests: server state through the HTTP API, the
 // documents the fake printer received, and a few page shortcuts.
 
-import { readdirSync, readFileSync } from 'node:fs';
+import { readdirSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { inflateSync, deflateSync, crc32 } from 'node:zlib';
 import { expect } from './test.mjs';
@@ -10,6 +10,7 @@ export const IPP_PORT = Number(process.env.PEELPRINT_E2E_IPP_PORT);
 export const DYMO_URI = `ipp://127.0.0.1:${IPP_PORT}/printers/DYMO_LW450T`;
 export const EVERYWHERE_URI = `ipp://127.0.0.1:${IPP_PORT}/ipp/print`;
 export const JOBS_DIR = process.env.PEELPRINT_E2E_JOBS;
+export const DATA_DIR = process.env.PEELPRINT_E2E_DATA;
 
 // ------------------------------------------------------------ server ---
 
@@ -21,10 +22,17 @@ async function ok(res) {
 /**
  * Put the configured fake DYMO (`dymo` in config.toml) into a known state.
  * Settings changed through the API are stored in settings.json, so every
- * test sets the ones it relies on.
+ * test sets the ones it relies on. No label roll is on record afterwards, so
+ * the first print is not asked to confirm a roll change.
  */
 export async function ensureDymo(request, settings = {}) {
+  forgetLoadedMedia();
   await ok(await request.put('/api/printers/dymo/settings', { data: { feed_rotation: 270, format: 'auto', ...settings } }));
+}
+
+/** Forget the label size each printer last printed on (DESIGN.md D12). */
+export function forgetLoadedMedia() {
+  rmSync(join(DATA_DIR, 'loaded_media.json'), { force: true });
 }
 
 export async function putTemplate(request, slug, template) {
@@ -63,6 +71,12 @@ export async function waitForJobs(since, count) {
 
 export function jobFile(job, ext) {
   return readFileSync(join(JOBS_DIR, `job-${String(job.job_id).padStart(4, '0')}.${ext}`));
+}
+
+/** Page `number` (from 1) of a PWG raster job, as the fake printer saved it. */
+export function jobPageFile(job, number, ext = 'pbm') {
+  const suffix = number === 1 ? '' : `-p${number}`;
+  return readFileSync(join(JOBS_DIR, `job-${String(job.job_id).padStart(4, '0')}${suffix}.${ext}`));
 }
 
 /**

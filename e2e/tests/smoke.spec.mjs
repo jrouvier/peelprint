@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test, expect } from '../lib/test.mjs';
 import {
-  DYMO_URI, ensureDymo, putTemplate, getJSON, uploadAsset, lastJobId, waitForJobs, jobFile,
+  DYMO_URI, ensureDymo, putTemplate, getJSON, uploadAsset, lastJobId, waitForJobs, jobFile, jobPageFile,
   readPdf, openApp, appUploadPBM, toast, logoPng,
 } from '../lib/app.mjs';
 import { parsePBM } from '../lib/pbm.mjs';
@@ -342,7 +342,7 @@ test('an icon chosen when printing: a variable names it, the print form has the 
   expect(lastJobId()).toBe(since + 1);
 });
 
-test('CSV batch: three rows, one job each, serial {{n}} counts up', async ({ page, request }) => {
+test('CSV batch: three rows, one job of three pages, serial {{n}} counts up', async ({ page, request }) => {
   await standardSetup(request, { format: 'pwg-raster' });
   await openApp(page);
   await openTemplate(page, 'Pantry jar');
@@ -357,12 +357,13 @@ test('CSV batch: three rows, one job each, serial {{n}} counts up', async ({ pag
   const printBtn = dlg.getByRole('button', { name: 'Print 3 labels' });
   const since = lastJobId();
   await printBtn.click();
-  const jobs = await waitForJobs(since, 3);
-  await expect(toast(page, `Jobs ${jobs[0].job_id}–${jobs[2].job_id} sent`)).toBeVisible();
+  const [job] = await waitForJobs(since, 1);
+  expect(job.pwg_pages).toBe(3);
+  await expect(toast(page, `Job ${job.job_id} sent`)).toBeVisible();
 
   const rows = ['Basmati rice', 'Sugar, brown', 'Rolled oats'];
-  for (const [i, job] of jobs.entries()) {
-    const pbm = jobFile(job, 'pbm');
+  for (let i = 0; i < rows.length; i++) {
+    const pbm = jobPageFile(job, i + 1);
     const expected = await appUploadPBM(page, { item: rows[i] }, i + 1);
     expect(pbm.equals(expected), `row ${i + 1} bitmap`).toBe(true);
     const codes = await decodeAll(parsePBM(pbm), ['Code128']);
@@ -370,7 +371,8 @@ test('CSV batch: three rows, one job each, serial {{n}} counts up', async ({ pag
   }
   const { history } = await getJSON(request, '/api/history?limit=3');
   expect(history.map((h) => [h.vars.item, h.vars.n]).reverse()).toEqual(rows.map((r, i) => [r, i + 1]));
-  await expect(toast(page, `Jobs ${jobs[0].job_id}–${jobs[2].job_id} printed`)).toBeVisible({ timeout: 20_000 });
+  expect(history.every((h) => h.job_id === job.job_id)).toBe(true);
+  await expect(toast(page, `Job ${job.job_id} printed`)).toBeVisible({ timeout: 20_000 });
 });
 
 test('cancel a job from its notification', async ({ page, request }) => {
@@ -459,17 +461,76 @@ test('queue: add a batch and an MCP label, print all, printed labels leave the q
   await panel.getByRole('button', { name: 'Remove Odd size from the queue' }).click();
   await expect(panel.locator('.queue-item')).toHaveCount(2);
   await panel.getByRole('button', { name: 'Print all 2' }).click();
-  const jobs = await waitForJobs(since, 2);
+  // One job: the printer feeds both labels without stopping in between.
+  const [job] = await waitForJobs(since, 1);
+  expect(job.pwg_pages).toBe(2);
   await expect(panel.getByText('The queue is empty.', { exact: false })).toBeVisible({ timeout: 10_000 });
   await expect(page.locator('#topbar').getByRole('button', { name: /^Print queue/ })).toBeHidden();
 
   const rows = ['Basmati rice', 'Rolled oats'];
-  for (const [i, job] of jobs.entries()) {
+  for (let i = 0; i < rows.length; i++) {
     const expected = await appUploadPBM(page, { item: rows[i] }, i + 1);
-    expect(jobFile(job, 'pbm').equals(expected), `queued row ${i + 1} prints its own values`).toBe(true);
+    expect(jobPageFile(job, i + 1).equals(expected), `queued row ${i + 1} prints its own values`).toBe(true);
   }
   const { history } = await getJSON(request, '/api/history?limit=2');
   expect(history.every((h) => h.queue_id && h.queue_source === 'ui')).toBe(true);
+});
+
+test('queue of two label sizes: the loaded roll first, then a pause to change it', async ({ page, request, consoleGuard }) => {
+  // The server answers 409 media_change when the roll is to be changed; the app asks.
+  consoleGuard.allow(/status of 409/);
+  await standardSetup(request, { format: 'pwg-raster' });
+  await request.delete('/api/queue');
+  const { printers } = await getJSON(request, '/api/printers');
+  const dymo = printers.find((p) => p.id === 'dymo');
+  // A second DYMO size, in design (landscape) orientation.
+  const small = dymo.capabilities.media.find((m) => /DYMO/.test(m.name) && !/30252/.test(m.name) && m.width_mm < m.height_mm && m.height_mm < 60);
+  const smallTag = {
+    ...pantryJar(), name: 'Small tag', media: { width_mm: small.height_mm, height_mm: small.width_mm, stock: null },
+    objects: [{ id: 'o1', type: 'text', x: 8, y: 6, w: 20, h: 8, rotate: 0, text: '{{item}}', font: 'Inter', size_pt: 10, weight: 400, italic: false, align: 'left', valign: 'middle', fit: 'shrink', line_height: 1.1, invert: false }],
+  };
+  await openApp(page);
+
+  // A shelf tag puts the 30252 roll on record.
+  await openTemplate(page, 'Shelf tag');
+  let since = lastJobId();
+  await topbarPrint(page).click();
+  await waitForJobs(since, 1);
+
+  const items = [
+    { template: smallTag, vars: { item: 'A' } },
+    { template: pantryJar(), vars: { item: 'B' } },
+    { template: smallTag, vars: { item: 'C' } },
+  ];
+  expect((await request.post('/api/queue', { data: { items } })).status()).toBe(201);
+  await page.locator('#topbar').getByRole('button', { name: /^Print queue: 3 labels/ }).click({ timeout: 10_000 });
+  const panel = page.getByRole('dialog', { name: 'Queue, jobs and history' });
+  since = lastJobId();
+  await panel.getByRole('button', { name: 'Print all 3' }).click();
+
+  // The label for the loaded roll goes first; then the roll change is asked for.
+  const ask = page.getByRole('dialog', { name: 'Change the label roll' });
+  await expect(ask).toContainText(`Load a roll of ${small.name} labels`);
+  await expect(ask).toContainText('for the next 2 labels');
+  const [first] = await waitForJobs(since, 1);
+  expect(first.pwg_pages).toBe(1);
+  await ask.getByRole('button', { name: 'Roll changed, print' }).click();
+  const [, second] = await waitForJobs(since, 2);
+  expect(second.pwg_pages).toBe(2);
+  expect(second.pwg_header.page_size_name).toBe(small.keyword);
+  await expect(panel.getByText('The queue is empty.', { exact: false })).toBeVisible({ timeout: 10_000 });
+  expect((await getJSON(request, '/api/printers')).printers.find((p) => p.id === 'dymo').loaded_media.media).toBe(small.keyword);
+
+  // Back to 30252: the Print button asks too, and Stop sends nothing.
+  await page.keyboard.press('Escape');
+  await expect(panel).toBeHidden();
+  since = lastJobId();
+  await topbarPrint(page).click();
+  const again = page.getByRole('dialog', { name: 'Change the label roll' });
+  await expect(again).toContainText(`last printed on ${small.name} labels`);
+  await again.getByRole('button', { name: 'Stop' }).click();
+  await expect(toast(page, 'Not printed: waiting for a roll of')).toBeVisible();
+  expect(lastJobId()).toBe(since);
 });
 
 test('label sizes: starred and recently printed sizes lead the list; New starts an empty label', async ({ page, request }) => {

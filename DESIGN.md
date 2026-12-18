@@ -248,10 +248,12 @@ printed together later, by people in the web app and by MCP clients (D10).
 - `GET/POST/DELETE /api/queue` and `DELETE /api/queue/{id}` (§5). Items are
   validated like saved templates; the queue holds at most 500 items and 16 MB.
   `GET` carries an ETag, so the page polls it cheaply.
-- Rendering stays in the client (D1). `POST /api/printers/{id}/print` takes an
-  optional `queue_id`: it is refused when the item is no longer queued (so two
-  clients printing the same queue do not print a label twice, apart from a
-  narrow race), and the item is removed once the printer accepted the job.
+- Rendering stays in the client (D1). A label sent with `POST
+  /api/printers/{id}/print` may carry a `queue_id`: it is left out when the
+  item is no longer queued (so two clients printing the same queue do not
+  print a label twice, apart from a narrow race), and the item is removed once
+  the printer accepted the job. Queued labels of one size print as one job,
+  one size after another (D12).
   A stopped or failed "Print all" therefore resumes with what is left. History
   entries record `queue_id` and `queue_source`.
 - "Print all" uses the same preflight as a batch: every item is rendered first;
@@ -275,7 +277,7 @@ design labels, preview the exact bitmap, save templates and queue labels.
   macOS arm64/x64 and Linux x64/arm64). Logic both need lives in pure modules
   with unit tests rather than in `main.js`: `geometry.js` (media matching,
   page rotation, design margins, margin warnings) and `preflight.js` (hard and
-  soft issues, the print request body).
+  soft issues, print jobs and their request bodies).
 - Fonts: Skia loads the bundled WOFF2 files directly. @napi-rs/canvas draws
   every face of a multi-face family with the same face, so each face is
   registered under its own name and the context rewrites `ctx.font` to it.
@@ -326,6 +328,35 @@ suits a 1-bit print head: no dithering, crisp at any size).
   that gives only a name, so a model never copies path data.
 - Adding the type did not change the format version: an older PeelPrint opens
   such a template read-only, as it does any object type it does not know.
+
+**D12. Labels of one size print as one job, and a new size is confirmed.**
+A label printer feeds the pages of one job one after another. Between
+separate jobs it finishes each one on its own; a DYMO feeds the label out and
+backs up before the next. And it cannot tell which roll is loaded.
+- `POST /api/printers/{id}/print` takes `pages: [{bitmap_b64, copies?,
+  queue_id?, vars?, template?}]`, all the same size, and sends them as one
+  multi-page PDF or PWG raster document. A page's copies repeat the page (a
+  PDF shares the image); a single page keeps IPP `copies`. One label in
+  `bitmap_b64` is still accepted. A job holds at most 500 labels, copies
+  included, and a request at most 4 MB; the clients (`JobBatcher` in
+  `preflight.js`) close a job when the label size changes or it would pass
+  either limit, so a long batch is a few jobs, not hundreds.
+- Queue items whose `queue_id` has left the queue are dropped from the job
+  (`queue_skipped`); the request is refused only when none is left. Each label
+  gets its own history entry, with the shared `job_id`.
+- The server remembers the media each printer last printed on
+  (`loaded_media.json`; `loaded_media` in `GET /api/printers`), as a stand-in
+  for the roll that is loaded. A print or calibration label on another media
+  is refused with `409 media_change` (naming both sizes) unless the request
+  has `confirm_media` set to its media keyword. The web app then asks "Change
+  the label roll", and sends it again once confirmed. The MCP tools fail with
+  instructions to ask the user, and take `label_roll_confirmed: true` on the
+  next call. Nothing is asked when no media is on record yet.
+- "Print all" (web app) and `print_queue` (MCP) order the queue by size: the
+  loaded roll's labels first, then each other size in the order it first
+  appears. The web app pauses with the same question before each new size.
+  `print_queue` prints one size per call, and the reply lists the labels still
+  queued and the roll to ask for next.
 
 ## 4. Template format (v1)
 
@@ -402,7 +433,7 @@ application/json` and pass the Origin/Host check (CSRF defence, §8).
 | POST | `/api/printers/{id}/refresh` | Re-query IPP attributes |
 | GET | `/api/printers/{id}/jobs` | Recent and active jobs (IPP Get-Jobs) |
 | DELETE | `/api/printers/{id}/jobs/{job}` | Cancel a job |
-| POST | `/api/printers/{id}/print` | Body: `{media, width_px, height_px, bitmap_b64, encoding: "1bit"\|"gray8", copies, job_name, template?, vars?}`. The bitmap is already in page orientation and at the printer's dpi. |
+| POST | `/api/printers/{id}/print` | Body: `{media, width_px, height_px, encoding: "1bit"\|"gray8", job_name, template?, confirm_media?, pages: [{bitmap_b64, copies?, queue_id?, vars?, template?}]}` (or one label as `bitmap_b64`, `copies`, `queue_id`, `vars`). The bitmaps are already in page orientation and at the printer's dpi, and print as one job (D12). |
 | POST | `/api/printers/{id}/calibrate` | Print the orientation calibration label. The server renders this one itself, a simple arrow, so it works before the client knows the rotation. |
 | GET/PUT | `/api/printers/{id}/settings` | `feed_rotation`, `format`, default media, extra options |
 | GET | `/api/templates` | List of `{slug, name, media, updated}` |

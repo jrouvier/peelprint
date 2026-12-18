@@ -6,7 +6,7 @@ import {
   matchMedia, pageRotation, designMargins, computeGeometry, marginWarnings, printBlocker, fmtSize,
 } from '../peelprint/static/js/geometry.js';
 import {
-  labelIssues, runPreflight, issueLines, geometryIssue, printRequest, LabelProblem,
+  labelIssues, runPreflight, issueLines, geometryIssue, jobPage, JobBatcher, groupByMedia, LabelProblem,
 } from '../peelprint/static/js/preflight.js';
 import { createBitmap, unpack1bit, base64ToBytes } from '../peelprint/static/js/bitmap.js';
 
@@ -149,16 +149,52 @@ test('issueLines groups the same problem across rows', () => {
   assert.deepEqual(issueLines([{ row: 1, message: 'a' }, { row: 2, message: 'a' }], 2, 12, { noun: 'Item' }), ['Every item: a']);
 });
 
-test('printRequest rotates the bitmap into page orientation', () => {
+test('jobPage rotates the bitmap into page orientation', () => {
   const bitmap = createBitmap(4, 2);
   bitmap.data[0] = 1; // top-left in design orientation
-  const geo = { rotation: 90, media: { keyword: 'k' }, dpiParam: 203 };
-  const body = printRequest(bitmap, geo, { copies: 2, jobName: 'J', vars: { a: '1' }, slug: 's', queueId: 'q' });
+  const geo = { rotation: 90, media: { keyword: 'k', name: 'Kay' }, dpiParam: 203 };
+  const label = jobPage(bitmap, geo, { copies: 2, vars: { a: '1' }, slug: 's', queueId: 'q', name: 'J' });
   assert.deepEqual(
-    { ...body, bitmap_b64: undefined },
-    { media: 'k', width_px: 2, height_px: 4, bitmap_b64: undefined, encoding: '1bit', copies: 2, job_name: 'J', vars: { a: '1' }, template: 's', dpi: 203, queue_id: 'q' },
+    { ...label.page, bitmap_b64: undefined },
+    { bitmap_b64: undefined, copies: 2, vars: { a: '1' }, template: 's', queue_id: 'q' },
   );
-  const page = unpack1bit(base64ToBytes(body.bitmap_b64), 2, 4);
+  assert.equal(label.media, 'k');
+  assert.equal(label.mediaName, 'Kay');
+  assert.deepEqual([label.width_px, label.height_px, label.dpi], [2, 4, 203]);
+  const page = unpack1bit(base64ToBytes(label.page.bitmap_b64), 2, 4);
   // A clockwise quarter turn takes the top-left corner to the top-right.
   assert.equal(page.data[1], 1);
+});
+
+test('JobBatcher puts labels of one size in one job, within the limits', () => {
+  const geoA = { rotation: 0, media: { keyword: 'a', name: 'A' }, dpiParam: null };
+  const geoB = { rotation: 0, media: { keyword: 'b', name: 'B' }, dpiParam: null };
+  const page = (geo, name, copies = 1) => jobPage(createBitmap(8, 8), geo, { name, copies });
+  const batcher = new JobBatcher({ maxPages: 4 });
+  const jobs = [];
+  for (const label of [page(geoA, 'x'), page(geoA, 'x', 2), page(geoA, 'y', 2), page(geoB, 'z'), page(geoB, 'z')]) {
+    jobs.push(...batcher.add(label));
+  }
+  jobs.push(batcher.flush());
+  assert.equal(batcher.flush(), null);
+  // 1 + 2 copies fill the first job; 2 more would pass maxPages; then the size changes.
+  assert.deepEqual(jobs.map((j) => [j.media, j.body.pages.length, j.body.job_name]), [
+    ['a', 2, 'x'], ['a', 1, 'y'], ['b', 2, 'z'],
+  ]);
+  assert.deepEqual(Object.keys(jobs[0].body).sort(), ['encoding', 'height_px', 'job_name', 'media', 'pages', 'width_px']);
+  const mixed = new JobBatcher();
+  mixed.add(page(geoA, 'x'));
+  mixed.add(page(geoA, 'y'));
+  assert.equal(mixed.flush().body.job_name, 'PeelPrint (2 labels)');
+  const small = new JobBatcher({ maxChars: 1 });
+  assert.equal(small.add(page(geoA, 'x')).length, 0);
+  assert.equal(small.add(page(geoA, 'x')).length, 1, 'a full job is closed before the next label');
+});
+
+test('groupByMedia puts the loaded roll first and keeps the order otherwise', () => {
+  const items = [{ m: 'a', i: 1 }, { m: 'b', i: 2 }, { m: 'a', i: 3 }, { m: 'c', i: 4 }, { m: 'b', i: 5 }];
+  const ids = (groups) => groups.map((g) => [g.media, g.items.map((x) => x.i)]);
+  assert.deepEqual(ids(groupByMedia(items, (x) => x.m)), [['a', [1, 3]], ['b', [2, 5]], ['c', [4]]]);
+  assert.deepEqual(ids(groupByMedia(items, (x) => x.m, 'c')), [['c', [4]], ['a', [1, 3]], ['b', [2, 5]]]);
+  assert.deepEqual(ids(groupByMedia(items, (x) => x.m, 'zzz')), [['a', [1, 3]], ['b', [2, 5]], ['c', [4]]]);
 });

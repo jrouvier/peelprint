@@ -1,9 +1,9 @@
-"""Wrap a bitmap in a one-page PDF of the exact media size.
+"""Wrap bitmaps in a PDF of the exact media size, one page per label.
 
-The page's MediaBox is ``pixels x 72 / dpi`` points and a single image XObject
+Each page's MediaBox is ``pixels x 72 / dpi`` points and one image XObject
 covers it exactly, so a rasteriser working at the same resolution maps one
 image sample to one device pixel (DESIGN.md, D5).  The output is PDF 1.4 with
-one Flate-compressed image.
+Flate-compressed images; pages with identical bitmaps (copies) share one.
 
 A ``1bit`` bitmap is written as a stencil mask (``/ImageMask true``) painted in
 black, not as a 1-bit ``/DeviceGray`` image.  The two look the same, but
@@ -26,7 +26,7 @@ from __future__ import annotations
 
 import zlib
 
-__all__ = ["bitmap_size", "format_number", "page_size_points", "write_pdf"]
+__all__ = ["bitmap_size", "format_number", "page_size_points", "write_pdf", "write_pdf_pages"]
 
 ENCODINGS = ("1bit", "gray8")
 
@@ -66,16 +66,33 @@ def write_pdf(
     dpi_y: float | None = None,
 ) -> bytes:
     """Return a one-page PDF holding ``bitmap`` at exactly ``dpi`` resolution."""
+    return write_pdf_pages([bitmap], width_px, height_px, encoding, dpi_x=dpi_x, dpi_y=dpi_y)
+
+
+def write_pdf_pages(
+    bitmaps: list[bytes],
+    width_px: int,
+    height_px: int,
+    encoding: str,
+    *,
+    dpi_x: float,
+    dpi_y: float | None = None,
+) -> bytes:
+    """Return a PDF with one page per bitmap, all the same size and resolution."""
     dpi_y = dpi_x if dpi_y is None else dpi_y
+    if not bitmaps:
+        raise ValueError("a document needs at least one page")
     if width_px <= 0 or height_px <= 0:
         raise ValueError("bitmap dimensions must be positive")
     if dpi_x <= 0 or dpi_y <= 0:
         raise ValueError("resolution must be positive")
-    if len(bitmap) != bitmap_size(width_px, height_px, encoding):
-        raise ValueError(
-            f"bitmap is {len(bitmap)} bytes; a {width_px}x{height_px} {encoding} bitmap "
-            f"needs {bitmap_size(width_px, height_px, encoding)}"
-        )
+    expected = bitmap_size(width_px, height_px, encoding)
+    for bitmap in bitmaps:
+        if len(bitmap) != expected:
+            raise ValueError(
+                f"bitmap is {len(bitmap)} bytes; a {width_px}x{height_px} {encoding} bitmap "
+                f"needs {expected}"
+            )
     page_w, page_h = page_size_points(width_px, height_px, dpi_x, dpi_y)
     w, h = format_number(page_w), format_number(page_h)
     # The image occupies the unit square; scale it up to cover the whole page.
@@ -84,32 +101,60 @@ def write_pdf(
         # A stencil mask paints the current colour wherever a sample is 0, so
         # the set-bit-is-black input is inverted.  Inverted padding bits are 1
         # (unpainted) and lie outside /Width in any case.
-        samples = bytes(bitmap).translate(_INVERT)
         kind = "/ImageMask true /BitsPerComponent 1"
         content = f"q 0 g {place} Q".encode("ascii")
     else:
-        samples = bytes(bitmap)
         kind = "/ColorSpace /DeviceGray /BitsPerComponent 8"
         content = f"q {place} Q".encode("ascii")
-    image = zlib.compress(samples, 6)
 
-    objects = [
-        b"<< /Type /Catalog /Pages 2 0 R >>",
-        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
-        (
+    # Objects 1 to 6 are the catalog, the page tree, the first page, its
+    # image, the content stream every page shares and the document info, as
+    # in a one-page file.  Further pages, and images not seen before, follow.
+    objects: list[bytes] = [b"", b"", b"", b"", b"", b"<< /Producer (PeelPrint) >>"]
+    objects[4] = (
+        f"<< /Length {len(content)} >>\nstream\n".encode("ascii") + content + b"\nendstream"
+    )
+    image_numbers: dict[bytes, int] = {}
+    page_numbers = []
+
+    def add_image(bitmap: bytes, number: int | None = None) -> int:
+        samples = bitmap.translate(_INVERT) if encoding == "1bit" else bitmap
+        image = zlib.compress(samples, 6)
+        body = (
+            (
+                f"<< /Type /XObject /Subtype /Image /Width {width_px} /Height {height_px} "
+                f"{kind} /Interpolate false "
+                f"/Filter /FlateDecode /Length {len(image)} >>\nstream\n"
+            ).encode("ascii")
+            + image
+            + b"\nendstream"
+        )
+        if number is None:
+            objects.append(body)
+            number = len(objects)
+        else:
+            objects[number - 1] = body
+        image_numbers[bitmap] = number
+        return number
+
+    def page(image_number: int) -> bytes:
+        return (
             f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {w} {h}] /Rotate 0 "
-            f"/Resources << /XObject << /Im0 4 0 R >> >> /Contents 5 0 R >>"
-        ).encode("ascii"),
-        (
-            f"<< /Type /XObject /Subtype /Image /Width {width_px} /Height {height_px} "
-            f"{kind} /Interpolate false "
-            f"/Filter /FlateDecode /Length {len(image)} >>\nstream\n"
+            f"/Resources << /XObject << /Im0 {image_number} 0 R >> >> /Contents 5 0 R >>"
         ).encode("ascii")
-        + image
-        + b"\nendstream",
-        f"<< /Length {len(content)} >>\nstream\n".encode("ascii") + content + b"\nendstream",
-        b"<< /Producer (PeelPrint) >>",
-    ]
+
+    for index, bitmap in enumerate(bitmaps):
+        bitmap = bytes(bitmap)
+        if index == 0:
+            objects[2] = page(add_image(bitmap, 4))
+            page_numbers.append(3)
+            continue
+        number = image_numbers.get(bitmap) or add_image(bitmap)
+        objects.append(page(number))
+        page_numbers.append(len(objects))
+    kids = " ".join(f"{number} 0 R" for number in page_numbers)
+    objects[0] = b"<< /Type /Catalog /Pages 2 0 R >>"
+    objects[1] = f"<< /Type /Pages /Kids [{kids}] /Count {len(page_numbers)} >>".encode("ascii")
 
     out = bytearray(b"%PDF-1.4\n%\xe2\xe3\xcf\xd3\n")
     offsets = []

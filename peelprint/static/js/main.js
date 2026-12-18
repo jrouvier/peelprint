@@ -10,7 +10,7 @@ import {
 import { renderDetailed } from './render.js';
 import { checkVariables } from './vars.js';
 import { computeGeometry, matchMedia, marginWarnings, printBlocker } from './geometry.js';
-import { labelIssues, LabelProblem, issueLines, runPreflight, printRequest, geometryIssue } from './preflight.js';
+import { labelIssues, LabelProblem, issueLines, runPreflight, geometryIssue, jobPage, JobBatcher, groupByMedia } from './preflight.js';
 import { prepareAssetUpload, loadImage } from './assets.js';
 import { h, toast, confirmDialog, openDialog, pickFile, downloadText } from './ui/dom.js';
 import { mountTopbar } from './ui/topbar.js';
@@ -80,6 +80,28 @@ export async function confirmIssues(report, total, { noun = 'Row' } = {}) {
   dlg.el.setAttribute('role', 'alertdialog');
   footer[0].focus();
   return (await dlg.closed) === true;
+}
+
+/**
+ * Ask for the label roll to be changed before printing on another size.
+ * opts: { printer, from, to, count, inRun }: `from` and `to` are label size
+ * names, `count` the labels about to print on `to`, `inRun` true when this
+ * run has just printed the `from` labels. Resolves true once confirmed.
+ */
+export async function confirmRollChange({ printer, from, to, count, inRun = false }) {
+  const labels = `${count} label${count === 1 ? '' : 's'}`;
+  const message = inRun
+    ? `The ${from} labels are done. Load a roll of ${to} labels in ${printer.name} for the next ${labels}.`
+    : `${printer.name} last printed on ${from} labels. Load a roll of ${to} labels before printing ${count === 1 ? 'this label' : `these ${labels}`}.`;
+  return (await confirmDialog({ title: 'Change the label roll', message, confirmLabel: 'Roll changed, print', cancelLabel: 'Stop' })) === true;
+}
+
+/** The person chose not to change the label roll: nothing more is printed. */
+class RollNotChanged extends Error {
+  constructor(to) {
+    super(`waiting for a roll of ${to} labels`);
+    this.code = 'media_change_declined';
+  }
 }
 
 /** One queue item as POST/PUT /api/queue take it: item = { vars, n }. */
@@ -686,23 +708,53 @@ class App extends EventTarget {
     return this.printLabels(items, { ...opts, template, printer, geo, allowSoft: true });
   }
 
-  /** Render and submit one label. Resolves to the server's print result. */
-  async sendLabel({ template, slug, printer, geo, vars, n, copies, recordSerial, format, allowSoft = false, queueId = null }) {
+  /**
+   * Render one label for a print job (a jobPage()). Throws LabelProblem when
+   * it has a problem it may not print with: the last line of defence, so a
+   * label with a placeholder on it is never uploaded.
+   */
+  async renderPage({ template, slug, geo, vars, n, copies, recordSerial, allowSoft = false, queueId = null }) {
     const result = await this.renderLabel(template, vars, n, geo);
-    // Last line of defence: a label with a placeholder on it is never uploaded.
     const blocking = result.issues.filter((i) => i.hard || !allowSoft);
     if (blocking.length) throw new LabelProblem(blocking);
-    const body = printRequest(result.bitmap, geo, {
-      copies, jobName: template.name, vars: recordSerial ? { ...vars, n } : vars, slug, format, queueId,
+    return jobPage(result.bitmap, geo, {
+      copies, vars: recordSerial ? { ...vars, n } : vars, slug, queueId, name: template.name,
     });
-    return withRetry(() => api.print(printer.id, body));
   }
 
   /**
-   * Print a list of labels: items = [{ vars, n }]. Shows progress, then
-   * follows the jobs to completion. opts: { copies, template?, slug?,
-   * printer? } default to the open document and selected printer.
-   * Resolves to the print results.
+   * Send one job from a JobBatcher. When the printer last printed on another
+   * label size, the server asks for the roll change to be confirmed (409
+   * media_change): the person is asked, and the job is sent again once they
+   * have. opts.roll: { count, inRun } for the question. Resolves to the
+   * server's print result; throws RollNotChanged when they say no.
+   */
+  async sendJob(printer, job, { roll = {} } = {}) {
+    let body = job.body;
+    for (;;) {
+      try {
+        const res = await withRetry(() => api.print(printer.id, body));
+        printer.loaded_media = { media: job.media, name: job.mediaName };
+        return res;
+      } catch (e) {
+        if (e.code !== 'media_change' || body.confirm_media === job.media) throw e;
+        const ok = await confirmRollChange({
+          printer, from: e.body?.loaded_media_name ?? 'other', to: job.mediaName,
+          count: roll.count ?? job.labels.length, inRun: roll.inRun ?? false,
+        });
+        if (!ok) throw new RollNotChanged(job.mediaName);
+        body = { ...job.body, confirm_media: job.media };
+      }
+    }
+  }
+
+  /**
+   * Print a list of labels: items = [{ vars, n }]. They go to the printer as
+   * one job of several pages (or a few, for a long batch), so it feeds them
+   * without stopping. Shows progress, then follows the jobs to completion.
+   * opts: { copies, template?, slug?, printer? } default to the open
+   * document and selected printer. Resolves to the print results, one per
+   * label sent.
    */
   async printLabels(items, opts = {}) {
     const template = opts.template ?? clone(this.template);
@@ -720,26 +772,44 @@ class App extends EventTarget {
     let stopped = false;
     const first = opts.rowOffset ?? 0; // rows already sent by an earlier attempt
     const grand = first + total;
+    const stopAction = { label: 'Stop', onSelect: () => { stopped = true; } };
     const status = toast(total > 1 ? `Printing ${total} labels…` : `Sending “${template.name}” to ${printer.name}…`, {
-      kind: 'busy', actions: total > 1 ? [{ label: 'Stop', onSelect: () => { stopped = true; } }] : [],
+      kind: 'busy', actions: total > 1 ? [stopAction] : [],
     });
     const results = [];
+    const jobIds = [];
+    const batcher = new JobBatcher({ jobName: template.name, format: opts.format });
+    const send = async (job) => {
+      const res = await this.sendJob(printer, job, { roll: { count: total - results.length } });
+      jobIds.push(res.job_id);
+      for (let k = 0; k < job.labels.length; k++) results.push(res);
+      if (opts.onProgress) opts.onProgress(results.length, total, res);
+      if (grand > 1) {
+        status.update(`Printing ${grand} labels…`, {
+          kind: 'busy', detail: `${first + results.length} of ${grand} sent (job ${res.job_id})`, actions: [stopAction],
+        });
+      }
+    };
     try {
       for (let i = 0; i < total && !stopped; i++) {
         if (opts.shouldStop && opts.shouldStop()) { stopped = true; break; }
         const { vars, n } = items[i];
-        const res = await this.sendLabel({ template, slug, printer, geo, vars, n, copies, recordSerial, format: opts.format, allowSoft: opts.allowSoft });
-        results.push(res);
-        if (opts.onProgress) opts.onProgress(results.length, total, res);
-        if (grand > 1) {
-          status.update(`Printing ${grand} labels…`, {
-            kind: 'busy', detail: `${first + i + 1} of ${grand} sent (job ${res.job_id})`,
-            actions: [{ label: 'Stop', onSelect: () => { stopped = true; } }],
-          });
+        const label = await this.renderPage({ template, slug, geo, vars, n, copies, recordSerial, allowSoft: opts.allowSoft });
+        for (const job of batcher.add(label)) await send(job);
+        if (grand > 1 && i % 10 === 9) {
+          status.update(`Printing ${grand} labels…`, { kind: 'busy', detail: `${first + i + 1} of ${grand} prepared`, actions: [stopAction] });
         }
       }
+      // Labels prepared but not yet sent are dropped when stopped.
+      const last = stopped ? null : batcher.flush();
+      if (last) await send(last);
     } catch (e) {
       const done = first + results.length;
+      if (e.code === 'media_change_declined' && !jobIds.length) {
+        status.update(`Not printed: ${e.message}`, { kind: 'info' });
+        results.error = e;
+        return results;
+      }
       status.update(grand > 1 ? `Stopped after ${done} of ${grand} labels: ${e.message}` : `Not printed: ${e.message}`, { kind: 'error', timeout: 0 });
       this.emit('printed');
       this.loadPrinters({ quiet: true });
@@ -749,9 +819,25 @@ class App extends EventTarget {
     this.emit('printed');
     this.loadPrinters({ quiet: true });
     results.stopped = stopped;
-    if (results.length) this.followJobs(printer, results.map((r) => r.job_id), status, { stoppedAt: stopped ? first + results.length : null, total: grand });
+    if (jobIds.length) this.followJobs(printer, jobIds, status, { stoppedAt: stopped ? first + results.length : null, total: grand });
     else status.close();
     return results;
+  }
+
+  /**
+   * Print a calibration or test label (POST .../calibrate). Like any label it
+   * feeds from the roll in the printer, so a new label size asks first.
+   */
+  async calibrate(printer, body) {
+    try {
+      return await api.calibrate(printer.id, body);
+    } catch (e) {
+      if (e.code !== 'media_change') throw e;
+      const to = e.body?.media_name ?? e.body?.media;
+      const ok = await confirmRollChange({ printer, from: e.body?.loaded_media_name ?? 'other', to, count: 1 });
+      if (!ok) throw new RollNotChanged(to);
+      return api.calibrate(printer.id, { ...body, confirm_media: e.body.media });
+    }
   }
 
   /** Poll the printer's jobs until the given ones finish, keeping the toast current. */
@@ -997,11 +1083,13 @@ class App extends EventTarget {
   }
 
   /**
-   * Print queued items in order (Print all). Every item is rendered and
-   * checked first, as a batch is: hard problems block and name the items,
-   * soft ones ask. Each label is sent with its queue_id, so the server drops
-   * it from the queue once printed and a stopped run resumes with what is
-   * left. opts: { printer, onProgress(done, total), onCheck(done, total),
+   * Print queued items (Print all). Every item is rendered and checked
+   * first, as a batch is: hard problems block and name the items, soft ones
+   * ask. Labels of one size go out together as multi-page jobs: first the
+   * size of the roll in the printer, then each other size in queue order,
+   * with a pause to change the roll before each. Each label is sent with its
+   * queue_id, so the server drops it from the queue once printed and a
+   * stopped run resumes with what is left. opts: { printer, onProgress(done, total), onCheck(done, total),
    * shouldStop() }. Resolves to { sent, total, stopped, error, checked }.
    */
   async printQueue(items, opts = {}) {
@@ -1025,34 +1113,53 @@ class App extends EventTarget {
     const stopAction = { label: 'Stop', onSelect: () => { out.stopped = true; } };
     const status = toast(`Printing ${total} queued label${total === 1 ? '' : 's'}…`, { kind: 'busy', actions: [stopAction] });
     const jobs = [];
-    for (const item of items) {
-      if (out.stopped || (opts.shouldStop && opts.shouldStop())) {
-        out.stopped = true;
-        break;
-      }
+    // The labels for the roll in the printer first, then one label size
+    // after another, asking for the roll to be changed in between.
+    const geoOf = new Map(items.map((item) => [item.id, computeGeometry(item.template, printer)]));
+    const groups = groupByMedia(items, (item) => geoOf.get(item.id).media?.keyword ?? '', printer.loaded_media?.media ?? null);
+    const left = new Map(groups.map((g) => [g.media, g.items.length]));
+    let printedSize = false; // whether this run has printed a size already
+    const batcher = new JobBatcher();
+    const send = async (job) => {
+      let res;
       try {
-        const geo = computeGeometry(item.template, printer);
-        const res = await this.sendLabel({
-          template: item.template, slug: item.slug, printer, geo, vars: item.vars ?? {}, n: item.n ?? 1,
+        res = await this.sendJob(printer, job, { roll: { count: left.get(job.media), inRun: printedSize } });
+      } catch (e) {
+        // Printed from somewhere else meanwhile: nothing to do for those.
+        if (e.code === 'queue_item_not_found') return;
+        throw e;
+      }
+      printedSize = true;
+      left.set(job.media, left.get(job.media) - job.labels.length);
+      jobs.push(res.job_id);
+      out.sent += job.labels.length - (res.queue_skipped?.length ?? 0);
+      if (opts.onProgress) opts.onProgress(out.sent, total);
+      status.update(`Printing ${total} queued labels…`, { kind: 'busy', detail: `${out.sent} of ${total} sent`, actions: [stopAction] });
+    };
+    try {
+      for (const item of groups.flatMap((g) => g.items)) {
+        if (out.stopped || (opts.shouldStop && opts.shouldStop())) {
+          out.stopped = true;
+          break;
+        }
+        const label = await this.renderPage({
+          template: item.template, slug: item.slug, geo: geoOf.get(item.id), vars: item.vars ?? {}, n: item.n ?? 1,
           copies: item.copies ?? 1, recordSerial: checkVariables(item.template).builtins.includes('n'),
           allowSoft: true, queueId: item.id,
         });
-        jobs.push(res.job_id);
-      } catch (e) {
-        // Printed from somewhere else meanwhile: nothing to do for this one.
-        if (e.code === 'queue_item_not_found') continue;
-        out.error = e;
-        break;
+        for (const job of batcher.add(label)) await send(job);
       }
-      out.sent += 1;
-      if (opts.onProgress) opts.onProgress(out.sent, total);
-      status.update(`Printing ${total} queued labels…`, { kind: 'busy', detail: `${out.sent} of ${total} sent`, actions: [stopAction] });
+      const last = out.stopped ? null : batcher.flush();
+      if (last) await send(last);
+    } catch (e) {
+      if (e.code === 'media_change_declined') out.stopped = true;
+      out.error = e;
     }
     this.queueEtag = null;
     this.loadQueue();
     this.emit('printed');
     this.loadPrinters({ quiet: true });
-    if (out.error) {
+    if (out.error && out.error.code !== 'media_change_declined') {
       status.update(`Stopped after ${out.sent} of ${total} queued labels: ${out.error.message}`, { kind: 'error', timeout: 0 });
     } else if (jobs.length) {
       this.followJobs(printer, jobs, status, { stoppedAt: out.stopped ? out.sent : null, total });

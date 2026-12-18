@@ -20,8 +20,13 @@ values, then **Update in queue** puts it back in the same place.
 - Print all renders every label first, with the same checks as a batch: a
   label that would print wrong (a barcode that cannot encode its data, a
   missing image, a label size the selected printer does not have) blocks the
-  run and is named; softer problems ask "Print anyway". Labels are then sent in
-  order; each one leaves the queue as soon as the printer accepts it, so a run
-  that was stopped, or failed, resumes with what is left.
+  run and is named; softer problems ask "Print anyway".
+- Labels of one size are sent together as one job, so the printer feeds them
+  one after another without stopping. Each one leaves the queue as soon as the
+  printer accepts it, so a run that was stopped, or failed, resumes with what
+  is left.
+- When the queue holds more than one label size, the labels for the roll in
+  the printer print first. Before each other size, Print all pauses and asks
+  you to change the roll; **Stop** keeps the rest queued for later.
 - The queue holds at most 500 labels. History entries record that a print came
   from the queue.

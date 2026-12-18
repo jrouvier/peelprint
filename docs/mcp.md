@@ -39,7 +39,7 @@ inside an installed wheel).
 | `save_template` | Create a template, or update one with the etag from `get_template`; a stale etag or an existing slug is refused, never overwritten. Validation errors come back as a list of paths and messages. |
 | `queue_labels` | Queue one or many labels (slug or inline template, values, copies). Each is rendered first; labels with hard issues are refused with the reason. |
 | `list_queue`, `remove_from_queue` | Look at and tidy the queue. |
-| `print_label`, `print_queue` | Only with printing enabled: print now, with the same checks as the web app. `print_queue` resumes with what is left after a failure. |
+| `print_label`, `print_queue` | Only with printing enabled: print now, with the same checks as the web app. `print_queue` prints one label size per call as one job, starting with the roll in the printer, and resumes with what is left after a failure. When the label size changes, both stop and tell the assistant to ask you to change the roll; it calls again with `label_roll_confirmed: true` once you confirm. |
 
 There is no tool to delete templates or change printer settings.
 
