@@ -28,6 +28,10 @@ def test_svg_sniffing_is_linear_in_the_number_of_comments():
     assert sniff_image(doctype) == "svg"
     assert sniff_image(b"<!-- <svg> -->  <html>") is None
     assert sniff_image(b"<svgx>") is None
+    # Lowering the text must not move positions: a dotted capital I lowers to two characters.
+    assert sniff_image("<!-- \u0130\u0130 --><svg>".encode()) == "svg"
+    assert sniff_image("<!-- \u0130\u0130 --><!DOCTYPE svg>\n<SVG >".encode()) == "svg"
+    assert sniff_image("<!--\u0130\u0130\u0130\u0130-->x<svg>".encode()) is None
 
 
 def test_host_header_must_name_this_server(start_server, with_config, caplog):

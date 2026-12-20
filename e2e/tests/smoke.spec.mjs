@@ -212,6 +212,55 @@ test('a tape roll: the label is as long as its objects or a fixed length, and te
   expect([pdf.width, pdf.height]).toEqual([86, 283]);
 });
 
+test('an SVG is only ever a picture: nothing in it runs or loads (DESIGN.md §8)', async ({ page, request }) => {
+  await ensureDymo(request);
+  await openApp(page);
+  const probes = [];
+  page.on('request', (r) => { if (r.url().includes('svg-probe')) probes.push(r.url()); });
+  const result = await page.evaluate(async () => {
+    const { rasterizeSvg, loadImage } = await import(new URL('js/assets.js', document.baseURI).href);
+    const hit = (how) => `window.__svgRan = parent.__svgRan = top.__svgRan = '${how}'`;
+    const svg = `<?xml version="1.0"?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="40" height="20" onload="${hit('onload')}">
+  <script>${hit('script')}</script>
+  <script href="/svg-probe.js"/>
+  <style>@import url("/svg-probe.css"); rect { background: url("/svg-probe-bg.png") }</style>
+  <rect width="20" height="20" fill="#000" onclick="${hit('onclick')}"/>
+  <image href="/svg-probe.png" width="5" height="5" onerror="${hit('image')}"/>
+  <a xlink:href="javascript:${hit('link')}"><rect x="20" width="20" height="20" fill="#fff"/></a>
+  <animate attributeName="x" begin="0s" dur="1s" onbegin="${hit('animate')}"/>
+  FOREIGN
+</svg>`;
+    const foreign = `<foreignObject width="1" height="1"><body xmlns="http://www.w3.org/1999/xhtml">
+      <img src="/svg-probe-html.png" onerror="${hit('foreign img')}"/><iframe src="javascript:${hit('iframe')}"></iframe>
+      <script>${hit('foreign script')}</` + `script></body></foreignObject>`;
+    const plain = svg.replace('FOREIGN', '');
+    const { blob, width, height } = await rasterizeSvg(plain, { maxPx: 40, background: '#fff' });
+    const canvas = new OffscreenCanvas(width, height);
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(await createImageBitmap(blob), 0, 0);
+    const pixel = (x, y) => Array.from(ctx.getImageData(x, y, 1, 1).data);
+    // As a stored asset comes back: bytes the server does not call an image.
+    const loaded = await loadImage(new Blob([plain], { type: 'application/octet-stream' }));
+    // HTML inside the SVG: drawn or refused, as the browser decides, but never run.
+    const withHtml = await rasterizeSvg(svg.replace('FOREIGN', foreign), { maxPx: 40 }).then(() => 'drawn', (e) => e.name);
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    return {
+      type: blob.type, size: [width, height], left: pixel(5, 10), right: pixel(30, 10),
+      loaded: [loaded.width, loaded.height], withHtml, ran: window.__svgRan ?? null,
+    };
+  });
+  expect(result.ran).toBeNull();
+  expect(probes).toEqual([]);
+  expect(result).toMatchObject({
+    type: 'image/png', size: [40, 20], left: [0, 0, 0, 255], right: [255, 255, 255, 255], loaded: [1800, 900],
+  });
+  expect(['drawn', 'SecurityError']).toContain(result.withHtml);
+  // The listener does see a request when the page makes one.
+  await page.evaluate(() => fetch('/api/printers?svg-probe-control'));
+  expect(probes).toHaveLength(1);
+});
+
 test('create a template with one of each object type, save, reload, reopen', async ({ page, request }) => {
   await ensureDymo(request);
   await deleteTemplates(request);

@@ -223,7 +223,6 @@ def _starts_with_svg(text: str) -> bool:
     regular expression it replaces backtracked exponentially on a run of
     comments.
     """
-    lowered = text.lower()
     pos, end = 0, len(text)
     while True:
         while pos < end and text[pos].isspace():
@@ -238,7 +237,7 @@ def _starts_with_svg(text: str) -> bool:
             if stop < 0:
                 return False
             pos = stop + 3
-        elif lowered.startswith("<!doctype", pos):
+        elif text[pos : pos + 9].lower() == "<!doctype":
             stop = text.find(">", pos + 9)
             subset = text.find("[", pos + 9)
             if 0 <= subset < stop:
@@ -252,7 +251,9 @@ def _starts_with_svg(text: str) -> bool:
             pos = stop + 1
         else:
             break
-    if not lowered.startswith("<svg", pos):
+    # Lower only the tag: lowering the whole text can change its length
+    # (a capital dotted I becomes two characters) and so shift every position.
+    if text[pos : pos + 4].lower() != "<svg":
         return False
     following = text[pos + 4 : pos + 5]
     return following == ">" or following.isspace()

@@ -13,21 +13,73 @@
 /** Longest side, in pixels, an SVG is rasterised to by default (6 in at 300 dpi). */
 export const SVG_RASTER_MAX_PX = 1800;
 
-/** True when `text` (the start of a file) looks like an SVG document. */
+/** How much of a file is read to tell whether it is an SVG: as much as the server reads. */
+export const SVG_SNIFF_CHARS = 65536;
+
+const isSpace = (c) => c === ' ' || c === '\n' || c === '\t' || c === '\r' || c === '\f' || c === '\v';
+
+/** Whether `text` has `word` at `pos`, whatever its case. `word` is lower-case ASCII. */
+const hasAt = (text, word, pos) => text.slice(pos, pos + word.length).toLowerCase() === word;
+
+/**
+ * True when `text` (the start of a file) looks like an SVG document: an XML
+ * document whose root is <svg>, after white space, the XML declaration and
+ * other processing instructions, comments and a DOCTYPE (with or without an
+ * internal subset).
+ *
+ * It is one forward scan with indexOf, so its cost is linear in the input.
+ * The regular expression it replaces backtracked exponentially on a run of
+ * comments. It decides as `_starts_with_svg` in store.py does: keep the two
+ * in step.
+ */
 export function looksLikeSvg(text) {
-  const head = String(text).slice(0, 4096).replace(/^﻿/, '');
-  return /^\s*(?:<\?xml[^>]*\?>\s*)?(?:<!--[\s\S]*?-->\s*|<!DOCTYPE[^>[]*(?:\[[^\]]*\])?\s*>\s*)*<svg[\s>]/i.test(head);
+  const head = String(text).slice(0, SVG_SNIFF_CHARS);
+  let pos = head.charCodeAt(0) === 0xfeff ? 1 : 0;
+  for (;;) {
+    while (pos < head.length && isSpace(head[pos])) pos++;
+    let stop;
+    if (head.startsWith('<?', pos)) {
+      stop = head.indexOf('?>', pos + 2);
+      if (stop < 0) return false;
+      pos = stop + 2;
+    } else if (head.startsWith('<!--', pos)) {
+      stop = head.indexOf('-->', pos + 4);
+      if (stop < 0) return false;
+      pos = stop + 3;
+    } else if (hasAt(head, '<!doctype', pos)) {
+      stop = head.indexOf('>', pos + 9);
+      const subset = head.indexOf('[', pos + 9);
+      if (subset >= 0 && subset < stop) {
+        // An internal subset: the DOCTYPE ends at the first '>' after ']'.
+        const subsetEnd = head.indexOf(']', subset + 1);
+        if (subsetEnd < 0) return false;
+        stop = head.indexOf('>', subsetEnd + 1);
+      }
+      if (stop < 0) return false;
+      pos = stop + 1;
+    } else {
+      break;
+    }
+  }
+  if (!hasAt(head, '<svg', pos)) return false;
+  const following = head[pos + 4];
+  return following === '>' || (following !== undefined && isSpace(following));
 }
 
 async function blobIsSvg(blob) {
   if (blob.type === 'image/svg+xml') return true;
   if (/^image\/(png|jpeg|gif|webp)$/.test(blob.type)) return false;
-  return looksLikeSvg(await blob.slice(0, 4096).text());
+  return looksLikeSvg(await blob.slice(0, SVG_SNIFF_CHARS).text());
 }
 
-function parseLength(value) {
+/**
+ * An SVG length attribute ("12mm", "3.5", ".5 in") in CSS pixels, or null.
+ * Each part of the pattern can only match one way, so a long run of digits
+ * or spaces costs time in proportion to its length.
+ */
+export function parseLength(value) {
   if (value == null) return null;
-  const m = /^\s*([0-9]*\.?[0-9]+(?:e[-+]?[0-9]+)?)\s*(px|pt|pc|mm|cm|in)?\s*$/i.exec(value);
+  const m = /^\s*((?:[0-9]+(?:\.[0-9]+)?|\.[0-9]+)(?:e[-+]?[0-9]+)?)(?:\s*(px|pt|pc|mm|cm|in))?\s*$/i.exec(value);
   if (!m) return null;
   const unit = (m[2] || 'px').toLowerCase();
   const factor = { px: 1, pt: 96 / 72, pc: 16, mm: 96 / 25.4, cm: 96 / 2.54, in: 96 }[unit];
@@ -66,6 +118,12 @@ function canvasToPngBlob(canvas) {
  */
 export async function rasterizeSvg(svg, opts = {}) {
   const text = typeof svg === 'string' ? svg : await svg.text();
+  // The file's text is untrusted, and nothing in it is ever run. This parse
+  // gives a document that belongs to no window: its scripts do not run and
+  // it loads nothing. It is never put into the page, only read for its size,
+  // written out again and drawn through an <img>, where an SVG is a static
+  // picture. Its blob: address is not shown or opened and is revoked below.
+  // e2e: "an SVG is only ever a picture".
   const doc = new DOMParser().parseFromString(text, 'image/svg+xml');
   const root = doc.documentElement;
   if (!root || root.nodeName.toLowerCase() !== 'svg' || doc.getElementsByTagName('parsererror').length > 0) {
