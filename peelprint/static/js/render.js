@@ -28,7 +28,9 @@
 // Geometry: every length is millimetres * dpi / 25.4. Box edges are rounded to
 // whole device pixels first, so shapes are crisp and neighbours share edges.
 // `x, y, w, h` is the footprint on the label; `rotate` turns the content
-// inside it (see model.js).
+// inside it (see model.js). Text and icons are laid out in that box less
+// `padding_mm` on every side; the black box of an inverted one is the whole
+// footprint.
 //
 // FONTS: the canvas draws with whatever fonts the host has loaded. In a
 // browser, await ensureFonts(template) from fonts.js before calling render(),
@@ -114,6 +116,17 @@ function pixelBox(obj, scale) {
   const x1 = Math.round((obj.x + obj.w) * scale);
   const y1 = Math.round((obj.y + obj.h) * scale);
   return { x0, y0, w: Math.max(1, x1 - x0), h: Math.max(1, y1 - y0) };
+}
+
+// The box the content of a text or icon is laid out in: the object's box less
+// `padding_mm` on every side, in whole pixels, so the room left is the same
+// on opposite sides. Padding never takes the last pixel: a box too small for
+// its padding keeps a content box of at least 1 x 1.
+function contentBox(obj, box, scale) {
+  const want = obj.padding_mm > 0 ? Math.round(obj.padding_mm * scale) : 0;
+  const p = Math.max(0, Math.min(want, Math.floor((Math.min(box.w, box.h) - 1) / 2)));
+  if (p === 0) return box;
+  return { x0: box.x0 + p, y0: box.y0 + p, w: box.w - 2 * p, h: box.h - 2 * p };
 }
 
 // Size of the content frame: the box, with sides swapped on a quarter turn.
@@ -319,7 +332,8 @@ export function layoutText(ctx, obj, text, lw, lh, dpi) {
 
 function drawText(env, obj, text) {
   const { ctx, out, scale, dpi } = env;
-  const box = pixelBox(obj, scale);
+  const outer = pixelBox(obj, scale);
+  const box = contentBox(obj, outer, scale);
   const { lw, lh } = localSize(box, obj.rotate);
   const layout = layoutText(ctx, obj, text, lw, lh, dpi);
   const { lines, sizePx, lineHeightPx, blockHeight } = layout;
@@ -361,6 +375,8 @@ function drawText(env, obj, text) {
     fontSizePt: pxToPt(sizePx, dpi), lines: lines.length, fits: layout.fits,
     font: layout.face.family, weight: layout.face.weight, italic: layout.face.italic,
   };
+  // The black box of inverted text is the whole object, padding included.
+  if (obj.invert) fillRect(out, outer.x0, outer.y0, outer.w, outer.h, 1);
   if (!region) return info;
 
   const rgba = drawToRegion(ctx, region, (c) => {
@@ -374,14 +390,15 @@ function drawText(env, obj, text) {
   });
   const mask = alphaMask(rgba, region.w, region.h);
   if (obj.invert) {
-    fillRect(out, box.x0, box.y0, box.w, box.h, 1);
-    // White text only shows on the black box; outside it there is nothing to knock out.
-    const inner = clampRect({ x: box.x0, y: box.y0, w: box.w, h: box.h }, out.width, out.height);
-    if (inner) {
-      for (let yy = inner.y; yy < inner.y + inner.h; yy++) {
-        for (let xx = inner.x; xx < inner.x + inner.w; xx++) {
-          if (mask[(yy - region.y) * region.w + (xx - region.x)]) out.data[yy * out.width + xx] = 0;
-        }
+    // White text only shows on the black box; outside it there is nothing to
+    // knock out. The region read back may be smaller than a padded box.
+    const x0 = Math.max(outer.x0, region.x);
+    const y0 = Math.max(outer.y0, region.y);
+    const x1 = Math.min(outer.x0 + outer.w, region.x + region.w);
+    const y1 = Math.min(outer.y0 + outer.h, region.y + region.h);
+    for (let yy = y0; yy < y1; yy++) {
+      for (let xx = x0; xx < x1; xx++) {
+        if (mask[(yy - region.y) * region.w + (xx - region.x)]) out.data[yy * out.width + xx] = 0;
       }
     }
   } else {
@@ -469,12 +486,15 @@ function drawEllipse(env, obj) {
 // centred, and `rotate` turns it inside the box.
 function drawIcon(env, obj, path) {
   const { ctx, out } = env;
-  const box = pixelBox(obj, env.scale);
+  const outer = pixelBox(obj, env.scale);
+  const box = contentBox(obj, outer, env.scale);
   const steps = iconSteps(path);
   const { lw, lh } = localSize(box, obj.rotate);
   const sizePx = Math.min(lw, lh);
   const k = sizePx / ICON_GRID;
   const info = { sizePx };
+  // The black box of an inverted icon is the whole object, padding included.
+  if (obj.invert) fillRect(out, outer.x0, outer.y0, outer.w, outer.h, 1);
   const region = clampRect({ x: box.x0, y: box.y0, w: box.w, h: box.h }, out.width, out.height);
   if (!region) return info;
   const rgba = drawToRegion(ctx, region, (c) => {
@@ -483,13 +503,7 @@ function drawIcon(env, obj, path) {
     tracePath(c, steps, k, (lw - sizePx) / 2, (lh - sizePx) / 2);
     c.fill();
   });
-  const mask = alphaMask(rgba, region.w, region.h);
-  if (obj.invert) {
-    fillRect(out, box.x0, box.y0, box.w, box.h, 1);
-    paintMask(out, mask, region.x, region.y, region.w, region.h, 0);
-  } else {
-    paintMask(out, mask, region.x, region.y, region.w, region.h, 1);
-  }
+  paintMask(out, alphaMask(rgba, region.w, region.h), region.x, region.y, region.w, region.h, obj.invert ? 0 : 1);
   return info;
 }
 

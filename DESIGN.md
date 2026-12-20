@@ -312,7 +312,8 @@ suits a 1-bit print head: no dithering, crisp at any size).
   checks only the character set and the length.
 - The icon keeps its square shape: it is drawn as large as fits its box,
   centred, turned by `rotate`, and thresholded on coverage like text. `invert`
-  draws it white on a black box. An icon under 18 dots across gets a warning,
+  draws it white on a black box, and `padding_mm` keeps it clear of the box's
+  edges (§4). An icon under 18 dots across gets a warning,
   because its 2-unit strokes fall below 1.5 dots.
 - **An icon may be chosen when printing.** When `icon` holds a variable
   (`"{{symbol}}"`) the object has no `path`: the filled-in value is looked up
@@ -512,6 +513,16 @@ in design orientation. The format is versioned so later changes can migrate it.
 
 - `rotate` takes only 0, 90, 180 or 270 in v1. That's enough for labels and
   keeps hit-testing simple.
+- `padding_mm` (text and icons, optional, 0 when absent) is room kept free
+  inside the box, the same on all four sides. The content is laid out in the
+  box less the padding: wrapping, alignment and `fit` for text, the size of an
+  icon. The box itself does not change, so the black box of an inverted object
+  keeps its full size and the white content stands clear of its edges. It is
+  rounded to whole dots, and it never takes the last dot of a box too small
+  for it. One value serves every side, so turning an object changes nothing
+  about it. Images, barcodes and QR codes have no padding: they draw no box
+  of their own, so there it would only be another way to make the object
+  smaller.
 - `fit` for text is `none`, `shrink` (reduce the size until it fits the box) or
   `grow` (fill the box). It is applied after variables are substituted, so
   auto-fit works per label in batch printing.

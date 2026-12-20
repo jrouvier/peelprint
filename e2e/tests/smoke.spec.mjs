@@ -307,6 +307,16 @@ test('create a template with one of each object type, save, reload, reopen', asy
   await expect(panel.locator('.icon-name')).toHaveText('silverware fork knife');
   await expect(panel.locator('.panel-info')).toContainText(/Drawn [\d.]+ mm \(\d+ dots\) across/);
 
+  // Padding is none to begin with; 1 mm of it (12 dots at 300 dpi) on every
+  // side draws the icon 24 dots smaller in the same box.
+  const dots = async () => Number(/\((\d+) dots\)/.exec(await panel.locator('.panel-info').textContent())?.[1]);
+  const unpadded = await dots();
+  const padding = panel.getByRole('textbox', { name: 'Padding' });
+  await expect(padding).toHaveValue('0');
+  await padding.fill('1');
+  await padding.press('Tab');
+  await expect.poll(dots).toBe(unpadded - 24);
+
   const layers = page.getByRole('list', { name: 'Objects on the label, top first' }).getByRole('button');
   await expect(layers).toHaveCount(8);
   await expect(layers.first()).toHaveText('Icon silverware fork knife');
@@ -323,6 +333,8 @@ test('create a template with one of each object type, save, reload, reopen', asy
   expect(savedIcon.icon).toBe('mdi:silverware-fork-knife');
   expect(savedIcon.path).toMatch(/^M[\d.]/);
   expect(savedIcon.w).toBe(savedIcon.h);
+  expect(savedIcon.padding_mm).toBe(1);
+  expect(saved.objects.find((o) => o.type === 'text').padding_mm).toBe(0);
   expect(saved.objects.find((o) => o.type === 'text').text).toBe('Spice rack');
   expect(saved.objects.find((o) => o.type === 'image').asset).toMatch(/^[0-9a-f]{64}$/);
   expect(saved.media).toMatchObject({ stock: 'dymo-30252' });

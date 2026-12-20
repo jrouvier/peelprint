@@ -340,6 +340,9 @@ export const OBJECT_SCHEMA = {
     fit: oneOf(TEXT_FIT, { default: 'none' }),
     line_height: num({ default: 1.2, exclusiveMin: 0 }),
     invert: bool({ default: false }),
+    // Room kept free inside the box on every side: the text is laid out in
+    // the box less this much, while an inverted box stays black to its edge.
+    padding_mm: num({ default: 0, min: 0 }),
   },
   barcode: {
     ...BOX,
@@ -370,6 +373,8 @@ export const OBJECT_SCHEMA = {
     // Required unless `icon` holds a variable (validateTemplate checks that).
     path: str({ minLength: 1 }),
     invert: bool({ default: false }),
+    // As for text: the icon is drawn in the box less this much on every side.
+    padding_mm: num({ default: 0, min: 0 }),
   },
   rect: {
     ...BOX,

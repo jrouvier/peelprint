@@ -337,6 +337,9 @@ def mutated(path: str, value, *, delete: bool = False) -> dict:
         ("objects.7.path", 7, "must be a string"),
         ("objects.7.icon", "x" * 101, "at most 100 characters"),
         ("objects.7.invert", "yes", "true or false"),
+        ("objects.0.padding_mm", -0.5, "at least 0"),
+        ("objects.0.padding_mm", "1", "must be a number"),
+        ("objects.7.padding_mm", True, "must be a number"),
     ],
 )
 def test_invalid_templates(path: str, value, fragment: str):

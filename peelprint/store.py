@@ -353,6 +353,7 @@ def _check_object(obj: Any, index: int, seen_ids: set[str]) -> None:
         check.number("h", required=True, minimum=0, maximum=_MAX_MM)
     check.choice("rotate", (0, 90, 180, 270))
     check.boolean("invert")
+    check.number("padding_mm", minimum=0, maximum=_MAX_MM)
 
     if kind == "text":
         check.string("text", required=True)

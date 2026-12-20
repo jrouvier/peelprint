@@ -125,7 +125,7 @@ test('defaults: optional fields may be omitted', () => {
   assert.equal(r.readOnly, false);
   assert.deepEqual(withDefaults(t.objects[0]), {
     rotate: 0, font: 'Inter', size_pt: 12, weight: 400, italic: false, align: 'left', valign: 'top', fit: 'none',
-    line_height: 1.2, invert: false, id: 'a', type: 'text', x: 0, y: 0, w: 10, h: 5, text: 'hi',
+    line_height: 1.2, invert: false, padding_mm: 0, id: 'a', type: 'text', x: 0, y: 0, w: 10, h: 5, text: 'hi',
   });
   assert.deepEqual(objectDefaults('image'), { rotate: 0, dither: 'atkinson', threshold: 128, invert: false, fit: 'contain' });
   assert.deepEqual(withDefaults({ type: 'mystery', a: 1 }), { type: 'mystery', a: 1 });
@@ -167,6 +167,8 @@ test('ranges and enums', () => {
     ['objects[3].fit', (t) => { t.objects[3].fit = 'tile'; }, 'enum'],
     ['objects[4].stroke_mm', (t) => { t.objects[4].stroke_mm = -0.1; }, 'range'],
     ['objects[4].radius_mm', (t) => { t.objects[4].radius_mm = -1; }, 'range'],
+    ['objects[0].padding_mm', (t) => { t.objects[0].padding_mm = -0.5; }, 'range'],
+    ['objects[0].padding_mm', (t) => { t.objects[0].padding_mm = '1'; }, 'type'],
     ['shape', (t) => { t.shape = 'star'; }, 'enum'],
     ['orientation', (t) => { t.orientation = 'sideways'; }, 'enum'],
     ['media.height_mm', (t) => { t.media.height_mm = 0; }, 'range'],
@@ -192,7 +194,17 @@ test('ranges and enums', () => {
   t.media.stock = null;
   t.objects[0].x = -5; // off the label is allowed
   t.objects[4].stroke_mm = 0;
+  t.objects[0].padding_mm = 1.5;
   assert.equal(validateTemplate(t).ok, true);
+  // Padding is zero unless a template asks for some.
+  assert.equal(withDefaults({ type: 'text' }).padding_mm, 0);
+  assert.equal(withDefaults({ type: 'icon' }).padding_mm, 0);
+  assert.equal('padding_mm' in withDefaults({ type: 'barcode' }), false);
+  // Only text and icons have it: elsewhere it is a key nobody knows.
+  t.objects[1].padding_mm = 1;
+  const r = validateTemplate(t);
+  assert.equal(r.readOnly, true);
+  assert.deepEqual(r.warnings.map((w) => `${w.path}:${w.code}`), ['objects[1].padding_mm:unknown-key']);
 });
 
 test('ids and variables', () => {

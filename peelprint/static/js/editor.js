@@ -1297,6 +1297,12 @@ export class Editor extends EventTarget {
     }
     const ta = this.editing.textarea;
     const r = this.boxPx(obj);
+    // The text is laid out inside the padding (render.js contentBox).
+    const pad = Math.max(0, Math.min((obj.padding_mm > 0 ? obj.padding_mm : 0) * this.view.scale, (Math.min(r.w, r.h) - 1) / 2));
+    r.x += pad;
+    r.y += pad;
+    r.w -= 2 * pad;
+    r.h -= 2 * pad;
     const rot = obj.rotate ?? 0;
     const quarter = rot === 90 || rot === 270;
     const w = quarter ? r.h : r.w;

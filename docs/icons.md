@@ -16,7 +16,9 @@ black and white at any size, with no dithering.
 
 The icon lands in the middle of the label. Drag, resize and rotate it like any
 other object. In the panel on the right, **Change…** swaps it for another icon
-and keeps its place and size, and **White on black** inverts it.
+and keeps its place and size, and **White on black** inverts it. **Padding**
+keeps the icon that far from the edges of its box, which is what gives a
+white icon a black border around it.
 
 An icon keeps its square shape. In a box that is not square it is drawn as
 large as fits, in the middle.
@@ -89,6 +91,8 @@ A template keeps the icon's outline itself, not just its name:
 - `icon` records where it came from. It is only a label.
 - `invert` (optional) draws the icon white on a black box, and `rotate` turns
   it by 0, 90, 180 or 270 degrees.
+- `padding_mm` (optional, 0 when absent) is room kept free inside the box on
+  every side; the icon is drawn in what is left.
 - An icon chosen when printing has a variable as its name and no `path`:
   `"icon": "{{symbol}}"`.
 

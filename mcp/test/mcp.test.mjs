@@ -410,6 +410,98 @@ test('the PNG preview is exactly the bitmap that would print', async () => {
   assert.ok(black > 1000, 'the label has ink');
 });
 
+test('padding_mm: text and icons are laid out inside it, and an inverted box keeps its size', async () => {
+  const core = await loadCore();
+  const client = new PeelPrintClient({ url: baseUrl });
+  const printer = (await client.printers())[0];
+  const draw = async (...objects) => {
+    const r = await renderLabel(core, new AssetCache(client), { ...fromScratch(), variables: [], objects }, { printer });
+    assert.deepEqual(r.issues, []);
+    return r;
+  };
+  // 300 dpi: 1 mm is 11.811 dots, so 2 mm of padding is 24 dots.
+  assert.equal((await draw()).geo.dpi, 300);
+  const P = 24;
+  const at = (bmp, x, y) => bmp.data[y * bmp.width + x];
+  // Bounding box [x0, y0, x1, y1) of the pixels equal to `value` inside `area`.
+  const bounds = (bmp, value, area = [0, 0, bmp.width, bmp.height]) => {
+    let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity];
+    for (let y = area[1]; y < area[3]; y++) {
+      for (let x = area[0]; x < area[2]; x++) {
+        if (at(bmp, x, y) !== value) continue;
+        x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x + 1); y1 = Math.max(y1, y + 1);
+      }
+    }
+    return [x0, y0, x1, y1];
+  };
+  const text = (extra) => ({ id: 't', type: 'text', x: 10, y: 5, w: 40, h: 12, text: 'Hxg', font: 'Inter', size_pt: 12, weight: 700, ...extra });
+  const BOX = [118, 59, 591, 201]; // the text box in dots
+
+  // Absent and zero are the same label.
+  const plain = await draw(text({}));
+  assert.deepEqual((await draw(text({ padding_mm: 0 }))).bitmap.data, plain.bitmap.data);
+
+  // The same glyphs, moved inwards from whichever corner they are aligned to.
+  const moved = (a, b) => b.map((v, i) => v - a[i]);
+  const corners = [
+    [{}, [P, P, P, P]],
+    [{ align: 'right', valign: 'bottom' }, [-P, -P, -P, -P]],
+    [{ rotate: 90 }, [-P, P, -P, P]],
+    [{ rotate: 180 }, [-P, -P, -P, -P]],
+    [{ rotate: 270 }, [P, -P, P, -P]],
+  ];
+  for (const [extra, shift] of corners) {
+    const a = bounds((await draw(text(extra))).bitmap, 1);
+    const b = bounds((await draw(text({ ...extra, padding_mm: 2 }))).bitmap, 1);
+    assert.deepEqual(moved(a, b), shift, JSON.stringify(extra));
+  }
+
+  // White on black: the box is black to its edge, the text stays out of the
+  // padding, and text that grows to fit grows to the smaller frame.
+  const grow = { invert: true, fit: 'grow', align: 'center', valign: 'middle', text: 'MMMM' };
+  const full = await draw(text(grow));
+  const padded = await draw(text({ ...grow, padding_mm: 2 }));
+  assert.deepEqual(bounds(padded.bitmap, 1), BOX);
+  assert.deepEqual(bounds(full.bitmap, 1), BOX);
+  const white = bounds(padded.bitmap, 0, BOX);
+  assert.ok(white[0] >= BOX[0] + P && white[1] >= BOX[1] + P && white[2] <= BOX[2] - P && white[3] <= BOX[3] - P, `white text at ${white}`);
+  assert.ok(white[2] - white[0] > 200, 'the text is there');
+  assert.ok(padded.result.objects[0].fontSizePt < full.result.objects[0].fontSizePt);
+  assert.equal(padded.result.objects[0].fits, true);
+  // Padding wider than the margin read back around small text: still one
+  // black box with the text inside the padding.
+  const tiny = await draw(text({ invert: true, size_pt: 6, padding_mm: 4 }));
+  assert.deepEqual(bounds(tiny.bitmap, 1), BOX);
+  const tinyWhite = bounds(tiny.bitmap, 0, BOX);
+  assert.ok(tinyWhite[0] >= BOX[0] + 47 && tinyWhite[1] >= BOX[1] + 47 && tinyWhite[2] < BOX[0] + 200 && tinyWhite[3] < BOX[3] - 47, `small white text at ${tinyWhite}`);
+  // The object is still reported with its whole footprint.
+  assert.deepEqual(padded.result.objects[0].box, { x: 118, y: 59, w: 473, h: 142 });
+
+  // An icon that is one solid square shows exactly where the content goes:
+  // a 142-dot box less 24 dots a side is 94 dots.
+  const icon = (extra) => ({ id: 'i', type: 'icon', x: 5, y: 5, w: 12, h: 12, icon: 'test:square', path: 'M0 0H24V24H0Z', ...extra });
+  const ICON = [59, 59, 201, 201];
+  const INNER = [59 + P, 59 + P, 201 - P, 201 - P];
+  assert.deepEqual(bounds((await draw(icon({}))).bitmap, 1), ICON);
+  const small = await draw(icon({ padding_mm: 2 }));
+  assert.deepEqual(bounds(small.bitmap, 1), INNER);
+  assert.equal(small.result.objects[0].sizePx, 94);
+  const inverted = await draw(icon({ padding_mm: 2, invert: true }));
+  assert.deepEqual(bounds(inverted.bitmap, 1), ICON);
+  assert.deepEqual(bounds(inverted.bitmap, 0, ICON), INNER);
+  let whiteDots = 0;
+  for (let y = INNER[1]; y < INNER[3]; y++) for (let x = INNER[0]; x < INNER[2]; x++) whiteDots += 1 - at(inverted.bitmap, x, y);
+  assert.equal(whiteDots, 94 * 94);
+
+  // More padding than the box has room for leaves one dot of content: the
+  // black box is whole, and nothing is drawn outside it.
+  for (const obj of [icon({ padding_mm: 50, invert: true }), text({ ...grow, padding_mm: 50 })]) {
+    const r = await draw(obj);
+    assert.deepEqual(r.result.warnings.filter((w) => w.code === 'object-error'), []);
+    assert.deepEqual(bounds(r.bitmap, 1), obj.type === 'icon' ? ICON : BOX);
+  }
+});
+
 describe('Streamable HTTP, printing enabled', () => {
   let http;
   let client;

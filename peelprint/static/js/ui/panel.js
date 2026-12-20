@@ -98,6 +98,13 @@ export function mountPanel(app) {
     return field(label, keyed(c, key), { inline: true });
   }
 
+  // Room kept free inside the box of a text or icon, on every side.
+  function padding(id) {
+    const f = num(id, 'padding_mm', 'Padding', { min: 0, max: 100, step: 0.25, unit: 'mm' });
+    f.title = 'Room kept free inside the box on every side. With White on black, the black box keeps its full size.';
+    return f;
+  }
+
   function choice(id, key, label, options) {
     const c = select(options, current(id)[key], (v) => ed.update({ [key]: v }, { ids: [id] }));
     refreshers.push(() => { if (document.activeElement !== c) c.value = String(current(id)[key]); });
@@ -231,7 +238,7 @@ export function mountPanel(app) {
               { value: 'left', label: 'Left', icon: 'text-left' }, { value: 'center', label: 'Centre', icon: 'text-center' }, { value: 'right', label: 'Right', icon: 'text-right' }]),
             alignSeg('valign', 'Vertical alignment', [
               { value: 'top', label: 'Top', icon: 'align-top' }, { value: 'middle', label: 'Middle', icon: 'align-middle' }, { value: 'bottom', label: 'Bottom', icon: 'align-bottom' }])),
-          toggle(id, 'invert', 'White on black')),
+          h('div.grid2', padding(id), toggle(id, 'invert', 'White on black'))),
       );
       refreshers.push(() => {
         const r = ed.renderInfo(id);
@@ -309,7 +316,7 @@ export function mountPanel(app) {
               h('span.icon-name', o.icon ? iconLabel(o.icon) : 'Custom outline'),
               h('button.btn', { type: 'button', disabled: disabled(), onclick: () => app.replaceIcon(id) }, icon('search'), 'Change…'))),
         field('Which icon', source),
-        toggle(id, 'invert', 'White on black'),
+        h('div.grid2', padding(id), toggle(id, 'invert', 'White on black')),
         info));
       refreshers.push(() => {
         const r = ed.renderInfo(id);
