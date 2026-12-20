@@ -334,7 +334,8 @@ class App extends EventTarget {
     const short = Math.min(choice.width_mm, choice.height_mm);
     const portrait = this.template.orientation === 'portrait';
     this.editor.edit((t) => {
-      const { continuous, ...media } = t.media;
+      const media = { ...t.media };
+      delete media.continuous;
       t.media = { ...media, width_mm: portrait ? short : long, height_mm: portrait ? long : short, stock: choice.stock ?? null };
       t.orientation = orientationOf(t.media.width_mm, t.media.height_mm);
       if (portrait && long !== short) t.orientation = 'portrait';
