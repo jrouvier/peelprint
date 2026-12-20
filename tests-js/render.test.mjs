@@ -117,6 +117,55 @@ test('later objects cover earlier ones; barcodes are opaque', () => {
   }
 });
 
+test('padding on a QR code or barcode: a white box, with the symbol inside the padding', () => {
+  const qr = (extra) => ({ id: 'q', type: 'qr', x: 2, y: 2, w: 8, h: 8, data: 'HELLO', ecc: 'L', ...extra });
+  const bg = { id: 'bg', type: 'rect', x: 0, y: 0, w: 25.4, h: 12.7, fill: true, stroke_mm: 0 };
+  // No padding, or none asked for: the same label.
+  assert.deepEqual(renderDetailed(label([bg, qr({ padding_mm: 0 })]), {}, OPTS).bitmap.data, renderDetailed(label([bg, qr({})]), {}, OPTS).bitmap.data);
+
+  // 1 mm is 10 px: the 80 px box at 20 leaves 60 px for the code, which gives
+  // 2 px modules (42 px), centred at 30 + floor((60 - 42) / 2) = 39.
+  const r = renderDetailed(label([bg, qr({ padding_mm: 1 })]), {}, OPTS);
+  const q = r.objects[1];
+  assert.equal(q.moduleWidthPx, 2);
+  assert.deepEqual(q.symbolPx, { w: 42, h: 42 });
+  assert.deepEqual(q.box, { x: 20, y: 20, w: 80, h: 80 }, 'the footprint is the whole box');
+  assert.deepEqual(r.warnings, []);
+  const expected = renderBarcode({ symbology: 'qrcode', text: 'HELLO', widthPx: 60, heightPx: 60, ecc: 'L' }).bitmap;
+  for (let y = 0; y < 127; y++) for (let x = 0; x < 254; x++) {
+    const inBox = x >= 20 && x < 100 && y >= 20 && y < 100;
+    const inSymbol = x >= 39 && x < 81 && y >= 39 && y < 81;
+    // Black background, a white box, and the symbol pixel for pixel.
+    const want = !inBox ? 1 : (inSymbol ? expected.data[(y - 39) * 42 + (x - 39)] : 0);
+    if (at(r.bitmap, x, y) !== want) assert.fail(`pixel ${x},${y}`);
+  }
+
+  // A turned barcode: the same symbol as in a box smaller by the padding.
+  const bar = (rotate, extra) => ({ id: 'b', type: 'barcode', x: 1, y: 1, w: rotate ? 8 : 22, h: rotate ? 22 : 8, rotate, symbology: 'code128', data: 'XY-9', ...extra });
+  const reference = renderBarcode({ symbology: 'code128', text: 'XY-9', widthPx: 200, heightPx: 60 }).bitmap;
+  for (const rotate of [0, 90]) {
+    const t = renderDetailed(label([bg, bar(rotate, { padding_mm: 1 })], { media: { width_mm: 25.4, height_mm: 25.4 } }), {}, OPTS);
+    const want = rotateBitmap(reference, rotate);
+    const { box, symbolPx } = t.objects[1];
+    assert.deepEqual(symbolPx, { w: want.width, h: want.height }, `rotate ${rotate}`);
+    const ox = box.x + 10 + Math.floor((box.w - 20 - symbolPx.w) / 2);
+    const oy = box.y + 10 + Math.floor((box.h - 20 - symbolPx.h) / 2);
+    for (let y = 0; y < box.h; y++) for (let x = 0; x < box.w; x++) {
+      const sx = box.x + x - ox;
+      const sy = box.y + y - oy;
+      const inSymbol = sx >= 0 && sx < symbolPx.w && sy >= 0 && sy < symbolPx.h;
+      if (at(t.bitmap, box.x + x, box.y + y) !== (inSymbol ? want.data[sy * symbolPx.w + sx] : 0)) assert.fail(`rotate ${rotate} pixel ${x},${y}`);
+    }
+    assert.equal(at(t.bitmap, box.x - 1, box.y + 5), 1, 'the background is untouched outside the box');
+  }
+
+  // The padding counts when a code does not fit.
+  const tight = renderDetailed(label([qr({ w: 3, h: 3, padding_mm: 1 })]), {}, OPTS);
+  assert.deepEqual(tight.warnings.map((w) => w.code), ['barcode-too-small']);
+  assert.match(tight.warnings[0].message, /at least 4\.1 x 4\.1 mm at this resolution with its padding/);
+  assert.match(renderDetailed(label([qr({ w: 1, h: 1 })]), {}, OPTS).warnings[0].message, /at least 2\.1 x 2\.1 mm at this resolution; it overflows/);
+});
+
 test('barcode: variables are substituted, modules exact, rotation is a pixel permutation', () => {
   const make = (rotate, w, h) => label([
     { id: 'b', type: 'barcode', x: 1, y: 1, w, h, rotate, symbology: 'code128', data: '{{sku}}', show_text: false },

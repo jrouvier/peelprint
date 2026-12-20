@@ -98,10 +98,14 @@ export function mountPanel(app) {
     return field(label, keyed(c, key), { inline: true });
   }
 
-  // Room kept free inside the box of a text or icon, on every side.
+  // Room kept free inside the box, on every side.
   function padding(id) {
     const f = num(id, 'padding_mm', 'Padding', { min: 0, max: 100, step: 0.25, unit: 'mm' });
-    f.title = 'Room kept free inside the box on every side. With White on black, the black box keeps its full size.';
+    const type = current(id).type;
+    f.title = `Room kept free inside the box on every side. ${
+      type === 'barcode' || type === 'qr' ? 'With padding the box is white to its edges: the quiet zone a scanner needs.'
+        : type === 'image' ? 'The picture is drawn in what is left.'
+          : 'With White on black, the black box keeps its full size.'}`;
     return f;
   }
 
@@ -254,11 +258,13 @@ export function mountPanel(app) {
         choice(id, 'symbology', 'Symbology', kinds),
         textArea(id, 'data', 'Data', 2),
         SYMBOLOGIES[o.symbology]?.kind === 'linear' ? toggle(id, 'show_text', 'Show the text under the bars') : null,
+        h('div.grid2', padding(id)),
         info));
     } else if (o.type === 'qr') {
       root.append(section(null,
         textArea(id, 'data', 'Data', 3),
         choice(id, 'ecc', 'Error correction', QR_ECC.map((e) => [e, { L: 'L (7%)', M: 'M (15%)', Q: 'Q (25%)', H: 'H (30%)' }[e]])),
+        h('div.grid2', padding(id)),
         info));
     } else if (o.type === 'image') {
       const valid = /^[0-9a-f]{64}$/.test(o.asset ?? '');
@@ -270,7 +276,7 @@ export function mountPanel(app) {
         choice(id, 'fit', 'Scaling', IMAGE_FIT.map((f) => [f, IMAGE_FIT_LABEL[f]])),
         choice(id, 'dither', 'Conversion to black and white', DITHER_METHODS.map((d) => [d, DITHER_LABEL[d]])),
         thresholdRow,
-        toggle(id, 'invert', 'Invert')));
+        h('div.grid2', padding(id), toggle(id, 'invert', 'Invert'))));
     } else if (o.type === 'icon') {
       const byVariable = isVariableIcon(o);
       const drawable = !byVariable && typeof o.path === 'string' && !pathProblem(o.path);

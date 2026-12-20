@@ -25,7 +25,9 @@
 //    used instead (exact bars, blocky text) and `verified` is false.
 //
 // The box does not include a quiet zone. Leave clear space around a barcode
-// (10 modules each side for Code 128, 4 modules all round for QR).
+// (10 modules each side for Code 128, 4 modules all round for QR), or give
+// the object `padding_mm`: render.js then draws the symbol that far inside a
+// white box.
 
 import bwipjs from '../vendor/bwip-js/bwip-js.mjs';
 import { SYMBOLOGIES } from './model.js';

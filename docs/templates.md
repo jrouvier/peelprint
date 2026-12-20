@@ -51,11 +51,15 @@ top-left corner of the label as you read it.
 - Text `fit` is `none`, `shrink` (reduce the size until the text fits its box)
   or `grow` (fill the box). It is applied after variables are filled in, so
   every label in a batch is fitted on its own.
-- `padding_mm` on a `text` or an `icon` keeps that much room free inside the
-  box on every side: the text or icon is laid out in what is left. It is 0
-  when absent. With `invert` the black box keeps its full size, so
-  `"invert": true, "padding_mm": 1` gives white text that stops 1 mm short of
-  the edges of its black box.
+- `padding_mm` on a `text`, `barcode`, `qr`, `image` or `icon` keeps that
+  much room free inside the box on every side: the content is laid out in
+  what is left. It is 0 when absent.
+  - With `invert` the black box keeps its full size, so
+    `"invert": true, "padding_mm": 1` gives white text that stops 1 mm short
+    of the edges of its black box.
+  - A `barcode` or `qr` with padding has a white box, which is its quiet
+    zone: the clear space a scanner needs around the code (four modules all
+    round for a QR code). The white covers whatever lies beneath the box.
 - Text uses fonts served by PeelPrint, never the client's system fonts, so a
   template looks the same from every client. Eleven families come with it
   (Inter, Atkinson Hyperlegible, Roboto Condensed, Barlow Condensed, JetBrains

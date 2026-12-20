@@ -127,7 +127,7 @@ test('defaults: optional fields may be omitted', () => {
     rotate: 0, font: 'Inter', size_pt: 12, weight: 400, italic: false, align: 'left', valign: 'top', fit: 'none',
     line_height: 1.2, invert: false, padding_mm: 0, id: 'a', type: 'text', x: 0, y: 0, w: 10, h: 5, text: 'hi',
   });
-  assert.deepEqual(objectDefaults('image'), { rotate: 0, dither: 'atkinson', threshold: 128, invert: false, fit: 'contain' });
+  assert.deepEqual(objectDefaults('image'), { rotate: 0, dither: 'atkinson', threshold: 128, invert: false, fit: 'contain', padding_mm: 0 });
   assert.deepEqual(withDefaults({ type: 'mystery', a: 1 }), { type: 'mystery', a: 1 });
 });
 
@@ -197,14 +197,15 @@ test('ranges and enums', () => {
   t.objects[0].padding_mm = 1.5;
   assert.equal(validateTemplate(t).ok, true);
   // Padding is zero unless a template asks for some.
-  assert.equal(withDefaults({ type: 'text' }).padding_mm, 0);
-  assert.equal(withDefaults({ type: 'icon' }).padding_mm, 0);
-  assert.equal('padding_mm' in withDefaults({ type: 'barcode' }), false);
-  // Only text and icons have it: elsewhere it is a key nobody knows.
-  t.objects[1].padding_mm = 1;
+  for (const type of ['text', 'barcode', 'qr', 'image', 'icon']) assert.equal(withDefaults({ type }).padding_mm, 0, type);
+  for (const i of [1, 2, 3]) t.objects[i].padding_mm = 1; // barcode, qr, image
+  assert.deepEqual(validateTemplate(t).warnings, []);
+  // Shapes have no content to pad: there it is a key nobody knows.
+  assert.equal('padding_mm' in withDefaults({ type: 'rect' }), false);
+  t.objects[4].padding_mm = 1;
   const r = validateTemplate(t);
   assert.equal(r.readOnly, true);
-  assert.deepEqual(r.warnings.map((w) => `${w.path}:${w.code}`), ['objects[1].padding_mm:unknown-key']);
+  assert.deepEqual(r.warnings.map((w) => `${w.path}:${w.code}`), ['objects[4].padding_mm:unknown-key']);
 });
 
 test('ids and variables', () => {

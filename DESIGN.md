@@ -513,16 +513,19 @@ in design orientation. The format is versioned so later changes can migrate it.
 
 - `rotate` takes only 0, 90, 180 or 270 in v1. That's enough for labels and
   keeps hit-testing simple.
-- `padding_mm` (text and icons, optional, 0 when absent) is room kept free
-  inside the box, the same on all four sides. The content is laid out in the
-  box less the padding: wrapping, alignment and `fit` for text, the size of an
-  icon. The box itself does not change, so the black box of an inverted object
-  keeps its full size and the white content stands clear of its edges. It is
-  rounded to whole dots, and it never takes the last dot of a box too small
-  for it. One value serves every side, so turning an object changes nothing
-  about it. Images, barcodes and QR codes have no padding: they draw no box
-  of their own, so there it would only be another way to make the object
-  smaller.
+- `padding_mm` (text, barcodes, QR codes, images and icons; optional, 0 when
+  absent) is room kept free inside the box, the same on all four sides. The
+  content is laid out in the box less the padding: wrapping, alignment and
+  `fit` for text, the module size of a barcode or QR code, the scaling of an
+  image, the size of an icon. The box itself does not change:
+  - under inverted text or an inverted icon it stays black to its edge, so
+    the white content stands clear of the edges;
+  - around a barcode or QR code that has padding it is white to its edge and
+    covers what lies beneath, so the padding is the quiet zone a scanner
+    needs. Without padding only the symbol itself is opaque, as before.
+  It is rounded to whole dots, and it never takes the last dot of a box too
+  small for it. One value serves every side, so turning an object changes
+  nothing about it. Shapes have no content and so no padding.
 - `fit` for text is `none`, `shrink` (reduce the size until it fits the box) or
   `grow` (fill the box). It is applied after variables are substituted, so
   auto-fit works per label in batch printing.

@@ -321,6 +321,13 @@ const BOX = {
   rotate: oneOf(ROTATIONS, { default: 0 }),
 };
 
+// Room kept free inside the box on every side, for the objects that put
+// content in their box (text, barcode, qr, image, icon): the content is laid
+// out in the box less this much. The box itself keeps its size: it stays
+// black to its edge under inverted text or an inverted icon, and a barcode
+// or QR code with padding has a white box, so the padding is its quiet zone.
+const PADDING = { padding_mm: num({ default: 0, min: 0 }) };
+
 /**
  * Field tables for every object type: { type, required?, default?, values?,
  * min?, max?, exclusiveMin?, minLength? }. A field without `required` is
@@ -340,20 +347,20 @@ export const OBJECT_SCHEMA = {
     fit: oneOf(TEXT_FIT, { default: 'none' }),
     line_height: num({ default: 1.2, exclusiveMin: 0 }),
     invert: bool({ default: false }),
-    // Room kept free inside the box on every side: the text is laid out in
-    // the box less this much, while an inverted box stays black to its edge.
-    padding_mm: num({ default: 0, min: 0 }),
+    ...PADDING,
   },
   barcode: {
     ...BOX,
     symbology: oneOf(Object.keys(SYMBOLOGIES), { required: true }),
     data: str({ required: true }),
     show_text: bool({ default: false }),
+    ...PADDING,
   },
   qr: {
     ...BOX,
     data: str({ required: true }),
     ecc: oneOf(QR_ECC, { default: 'M' }),
+    ...PADDING,
   },
   image: {
     ...BOX,
@@ -362,6 +369,7 @@ export const OBJECT_SCHEMA = {
     threshold: num({ default: 128, min: 0, max: 255 }),
     invert: bool({ default: false }),
     fit: oneOf(IMAGE_FIT, { default: 'contain' }),
+    ...PADDING,
   },
   icon: {
     ...BOX,
@@ -373,8 +381,7 @@ export const OBJECT_SCHEMA = {
     // Required unless `icon` holds a variable (validateTemplate checks that).
     path: str({ minLength: 1 }),
     invert: bool({ default: false }),
-    // As for text: the icon is drawn in the box less this much on every side.
-    padding_mm: num({ default: 0, min: 0 }),
+    ...PADDING,
   },
   rect: {
     ...BOX,

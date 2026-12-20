@@ -28,9 +28,11 @@
 // Geometry: every length is millimetres * dpi / 25.4. Box edges are rounded to
 // whole device pixels first, so shapes are crisp and neighbours share edges.
 // `x, y, w, h` is the footprint on the label; `rotate` turns the content
-// inside it (see model.js). Text and icons are laid out in that box less
-// `padding_mm` on every side; the black box of an inverted one is the whole
-// footprint.
+// inside it (see model.js). Text, icons, images, barcodes and QR codes are
+// laid out in that box less `padding_mm` on every side. The box keeps its
+// size: it is black to its edge under inverted text or an inverted icon, and
+// white to its edge around a barcode or QR code that has padding (its quiet
+// zone).
 //
 // FONTS: the canvas draws with whatever fonts the host has loaded. In a
 // browser, await ensureFonts(template) from fonts.js before calling render(),
@@ -118,7 +120,7 @@ function pixelBox(obj, scale) {
   return { x0, y0, w: Math.max(1, x1 - x0), h: Math.max(1, y1 - y0) };
 }
 
-// The box the content of a text or icon is laid out in: the object's box less
+// The box an object's content is laid out in: the object's box less
 // `padding_mm` on every side, in whole pixels, so the room left is the same
 // on opposite sides. Padding never takes the last pixel: a box too small for
 // its padding keeps a content box of at least 1 x 1.
@@ -589,7 +591,7 @@ function drawImage(env, obj) {
     warn('image-missing', obj, obj.asset ? `Image ${String(obj.asset).slice(0, 12)} is not loaded` : 'No image chosen');
     return {};
   }
-  const box = pixelBox(obj, scale);
+  const box = contentBox(obj, pixelBox(obj, scale), scale);
   const { lw, lh } = localSize(box, obj.rotate);
   let dw = lw;
   let dh = lh;
@@ -627,7 +629,9 @@ function drawImage(env, obj) {
 
 function drawBarcode(env, obj, text, symbology, extra) {
   const { out, scale, warn } = env;
-  const box = pixelBox(obj, scale);
+  const outer = pixelBox(obj, scale);
+  const box = contentBox(obj, outer, scale);
+  const pad = box.x0 - outer.x0;
   const { lw, lh } = localSize(box, obj.rotate);
   let result;
   try {
@@ -638,13 +642,17 @@ function drawBarcode(env, obj, text, symbology, extra) {
     return {};
   }
   if (!result.fits) {
-    const needMm = (v) => Math.ceil((v / scale) * 10) / 10;
+    const needMm = (v) => Math.ceil(((v + 2 * pad) / scale) * 10) / 10;
     warn(
       'barcode-too-small', obj,
-      `Barcode needs at least ${needMm(result.bitmap.width)} x ${needMm(result.bitmap.height)} mm at this resolution; it overflows its box`,
+      `Barcode needs at least ${needMm(result.bitmap.width)} x ${needMm(result.bitmap.height)} mm at this resolution${pad ? ' with its padding' : ''}; it overflows its box`,
     );
   }
   const bmp = rotateBitmap(result.bitmap, obj.rotate);
+  // Padding is the quiet zone: the box is white to its edges, whatever lies
+  // beneath, and the symbol sits inside it. Without padding only the symbol
+  // itself is opaque.
+  if (pad > 0) fillRect(out, outer.x0, outer.y0, outer.w, outer.h, 0);
   blit(out, bmp, box.x0 + Math.floor((box.w - bmp.width) / 2), box.y0 + Math.floor((box.h - bmp.height) / 2));
   return {
     moduleWidthPx: result.moduleWidthPx, modulesWide: result.modulesWide, modulesHigh: result.modulesHigh,

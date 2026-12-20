@@ -261,6 +261,48 @@ test('an SVG is only ever a picture: nothing in it runs or loads (DESIGN.md §8)
   expect(probes).toHaveLength(1);
 });
 
+test('padding: a picture is scaled and cut to the box less its padding', async ({ page, request }) => {
+  await ensureDymo(request);
+  await openApp(page);
+  // A solid black picture shows exactly where an image object draws. At
+  // 254 dpi 1 mm is 10 dots: a 5 mm box at 1 mm is dots 10 to 60.
+  const bounds = await page.evaluate(async () => {
+    const { renderDetailed } = await import('/js/render.js');
+    const picture = new OffscreenCanvas(40, 20);
+    const g = picture.getContext('2d');
+    g.fillStyle = '#000';
+    g.fillRect(0, 0, 40, 20);
+    const draw = (extra) => {
+      const { bitmap } = renderDetailed({
+        peelprint: 1, name: 't', media: { width_mm: 10, height_mm: 10 }, shape: 'rect', variables: [],
+        objects: [{ id: 'i', type: 'image', x: 1, y: 1, w: 5, h: 5, asset: 'p', dither: 'threshold', ...extra }],
+      }, {}, { dpi: 254, images: { p: picture } });
+      let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity];
+      for (let y = 0; y < bitmap.height; y++) for (let x = 0; x < bitmap.width; x++) {
+        if (!bitmap.data[y * bitmap.width + x]) continue;
+        x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x + 1); y1 = Math.max(y1, y + 1);
+      }
+      return [x0, y0, x1, y1];
+    };
+    return {
+      stretch: draw({ fit: 'stretch' }),
+      stretchPadded: draw({ fit: 'stretch', padding_mm: 1 }),
+      coverPadded: draw({ fit: 'cover', padding_mm: 1 }),
+      containPadded: draw({ fit: 'contain', padding_mm: 1 }),
+      turnedPadded: draw({ fit: 'contain', padding_mm: 1, rotate: 90 }),
+    };
+  });
+  expect(bounds).toEqual({
+    stretch: [10, 10, 60, 60],
+    stretchPadded: [20, 20, 50, 50],
+    coverPadded: [20, 20, 50, 50],
+    // Twice as wide as high: 30 x 15 dots in the middle of the 30-dot frame
+    // (the odd dot left over goes above it, and to the right when turned).
+    containPadded: [20, 28, 50, 43],
+    turnedPadded: [27, 20, 42, 50],
+  });
+});
+
 test('create a template with one of each object type, save, reload, reopen', async ({ page, request }) => {
   await ensureDymo(request);
   await deleteTemplates(request);
