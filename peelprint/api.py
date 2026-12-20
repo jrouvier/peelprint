@@ -25,6 +25,7 @@ from . import __version__, patterns
 from .config import Config
 from .ipp import MAX_NAME_OCTETS, truncate_utf8
 from .printers import (
+    MAX_JOB_PAGES,
     Catalog,
     PrinterRegistry,
     PrinterUnavailable,
@@ -62,8 +63,6 @@ MAX_TEMPLATE_BYTES = 1024 * 1024
 #: which is just under 7 MB as base64 in JSON.
 DEFAULT_BODY_BYTES = 64 * 1024
 MAX_PRINT_BODY_BYTES = 4 * 1024 * 1024
-#: The most pages (labels, copies included) one print job may hold.
-MAX_JOB_PAGES = 500
 MAX_ASSET_BODY_BYTES = 7 * 1024 * 1024
 #: Adding to the print queue carries template snapshots (each at most 1 MB).
 MAX_QUEUE_BODY_BYTES = 8 * 1024 * 1024

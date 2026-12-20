@@ -367,7 +367,8 @@ but not between that blank start and label 1.
   size of the labels, before the first label of every job, calibration prints
   included. Its chain mark shows where label 1 starts. With the setting on, a
   single label's IPP `copies` become pages, or the printer would repeat the
-  blank page with every copy. The reply's `pages` and `copies` still describe
+  blank page with every copy; such a job is held to the same 500 labels as a
+  `pages` request. The reply's `pages` and `copies` still describe
   the labels asked for, and `lead_in_page` says whether the blank page was
   added. Off by default: on die-cut stock (the LabelWriter) it wastes a label.
 - **Result (2026-12-19, 420P, 12 mm tape, chain marks on, continuous paper

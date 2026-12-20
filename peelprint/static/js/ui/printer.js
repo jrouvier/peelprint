@@ -272,7 +272,7 @@ export function openPrinterSettings(app, printerId) {
 
     // Lead-in page (D13).
     const leadIn = checkbox('Start each job with a blank label', !!s.lead_in_page,
-      (v) => put({ lead_in_page: v || null }, v ? 'Lead-in page on' : 'Lead-in page off'), { dataset: { fkey: 'lead-in' } });
+      (v) => put({ lead_in_page: v }, v ? 'Lead-in page on' : 'Lead-in page off'), { dataset: { fkey: 'lead-in' } });
     dlg.body.append(h('section.settings-section', h('h3', 'Lead-in page'), leadIn,
       h('p.field-hint', 'For tape printers that feed blank tape before a job’s first label, such as the DYMO LabelManager: the blank label gets a cut mark of its own, which shows where your first label starts. Leave it off on die-cut labels, where it wastes a label.')));
 

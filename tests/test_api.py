@@ -967,6 +967,29 @@ def test_lead_in_page_setting_is_validated(client):
     assert reply.status == 422 and "lead_in_page" in reply.json["error"]
 
 
+def test_lead_in_page_copies_are_held_to_the_job_limit(start_server, with_config, fake):
+    """Copies sent as pages obey the same 500-label limit as a pages request."""
+    client = start_server(with_config(max_copies=1000)).client
+    client.put("/api/printers/dymo/settings", {"lead_in_page": True})
+    reply = client.post("/api/printers/dymo/print", print_body(copies=501))
+    assert reply.status == 422 and reply.json["code"] == "copies_invalid", reply.body
+    assert "at most 500 labels" in reply.json["error"]
+    assert fake.jobs == []
+    assert client.post("/api/printers/dymo/print", print_body(copies=500)).status == 200
+
+
+def test_lead_in_page_off_overrides_the_config_file(start_server, base_config, fake):
+    """false in settings.json wins over true in config.toml (the checkbox sends false)."""
+    printers = [replace(p, settings={**p.settings, "lead_in_page": True})
+                for p in base_config.printers]
+    server = start_server(replace(base_config, printers=printers))
+    assert server.client.get("/api/printers/dymo/settings").json["lead_in_page"] is True
+    reply = server.client.put("/api/printers/dymo/settings", {"lead_in_page": False})
+    assert reply.json["lead_in_page"] is False
+    reply = server.client.post("/api/printers/dymo/print", print_body())
+    assert reply.json["lead_in_page"] is False
+
+
 @pytest.mark.parametrize(
     ("change", "code"),
     [

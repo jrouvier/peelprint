@@ -52,6 +52,8 @@ _DATABASE_TOLERANCE = 30  # hundredths of a millimetre
 #: Cached capabilities older than this are refreshed in the background.
 CACHE_SECONDS = 15.0
 MAX_BITMAP_PX = 32_768
+#: The most pages (labels, copies included) one print job may hold.
+MAX_JOB_PAGES = 500
 #: How many printers may be added through the API (``config.toml`` has no limit).
 MAX_UI_PRINTERS = 8
 
@@ -832,6 +834,12 @@ class PrinterRegistry:
         # with every copy.
         lead_in = settings["lead_in_page"]
         if lead_in:
+            if len(pages) * copies > MAX_JOB_PAGES:
+                raise PrintRequestError(
+                    "copies_invalid",
+                    f"with the lead-in page on, a job may hold at most {MAX_JOB_PAGES} labels, "
+                    "copies included",
+                )
             pages = [blank_page(width_px, height_px, encoding)] + pages * copies
             copies = 1
 
