@@ -192,3 +192,28 @@ def test_one_job_of_queued_labels_skips_those_already_printed(client, fake):
     gone = client.post("/api/printers/dymo/print", body)
     assert gone.status == 404 and gone.json["code"] == "queue_item_not_found"
     assert len(fake.jobs) == 1
+
+
+def test_a_pages_job_keeps_its_reply_shape_and_order(client, fake):
+    created = client.post("/api/queue", {"items": [item(), item(), item()]}).json["items"]
+    a, b, c = (x["id"] for x in created)
+    bitmap = print_body()["bitmap_b64"]
+    body = print_body()
+    del body["bitmap_b64"], body["copies"]
+
+    # Listed in another order than the queue's: queue_removed follows the request.
+    body["pages"] = [{"bitmap_b64": bitmap, "queue_id": i} for i in (c, a)]
+    reply = client.post("/api/printers/dymo/print", body)
+    assert reply.status == 200, reply.body
+    assert reply.json["queue_removed"] == [c, a]
+
+    # One label left of two: still a pages reply, copies still repeated pages.
+    body["pages"] = [
+        {"bitmap_b64": bitmap, "queue_id": a},
+        {"bitmap_b64": bitmap, "queue_id": b, "copies": 2},
+    ]
+    reply = client.post("/api/printers/dymo/print", body)
+    assert reply.status == 200, reply.body
+    assert reply.json["queue_removed"] == [b] and reply.json["queue_skipped"] == [a]
+    assert reply.json["history_id"] is None and len(reply.json["history_ids"]) == 1
+    assert reply.json["copies"] == 1 and reply.json["pages"] == 2

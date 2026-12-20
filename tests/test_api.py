@@ -341,6 +341,17 @@ def test_non_default_resolution(client, fake):
     assert reply.status == 422 and "PWG raster only at 300 dpi" in reply.json["error"]
 
 
+def test_one_label_copies_are_held_to_the_printers_limit(client, fake):
+    # Within max_copies (100) but over what this printer takes (99).
+    reply = client.post(
+        "/api/printers/lp200/print",
+        print_body(onebit(812, 1218), media=SHIPPING, width_px=812, height_px=1218, copies=100),
+    )
+    assert reply.status == 422 and reply.json["code"] == "copies_invalid"
+    assert "at most 99 for this printer" in reply.json["error"]
+    assert fake.jobs == []
+
+
 def test_unsupported_vendor_options_are_reported(client, fake):
     client.put("/api/printers/lp200/settings", {"options": {"Darkness": 12, "tear-off": True}})
     reply = client.post(
@@ -368,9 +379,9 @@ def test_unsupported_vendor_options_are_reported(client, fake):
         ({"width_px": "329"}, 422, "bitmap_invalid", "width_px"),
         ({"width_px": 0}, 422, "bitmap_invalid", "width_px"),
         ({"height_px": 10**6}, 422, "bitmap_invalid", "height_px"),
-        ({"copies": 0}, 422, "copies_invalid", "positive integer"),
-        ({"copies": 2.5}, 422, "copies_invalid", "positive integer"),
-        ({"copies": 101}, 422, "copies_invalid", "at most 100"),
+        ({"copies": 0}, 422, "copies_invalid", "integer from 1 to 100"),
+        ({"copies": 2.5}, 422, "copies_invalid", "integer from 1 to 100"),
+        ({"copies": 101}, 422, "copies_invalid", "integer from 1 to 100"),
         ({"dpi": "high"}, 422, "dpi_invalid", "dpi"),
         ({"job_name": 5}, 422, "invalid", "job_name"),
         ({"vars": ["a"]}, 422, "invalid", "vars"),

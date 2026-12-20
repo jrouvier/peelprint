@@ -31,6 +31,7 @@ from .printers import (
     PrintRequestError,
     UnknownPrinter,
     choose_format,
+    find_media,
     normalise_dpi,
 )
 from .store import (
@@ -184,10 +185,12 @@ def _now() -> str:
 # ---------------------------------------------------------------------------
 
 
-def _describe(app: App, entry: Any) -> dict:
+def _describe(app: App, entry: Any, loaded_media: dict | None = None) -> dict:
     """A printer for the client, with the label size it last printed on."""
     described = app.registry.describe(entry)
-    loaded = app.store.loaded_media(entry.id)
+    if loaded_media is None:
+        loaded_media = app.store.loaded_media()
+    loaded = loaded_media.get(entry.id)
     described["loaded_media"] = (
         {"media": loaded["media"], "name": loaded.get("name"), "time": loaded.get("time")}
         if loaded
@@ -198,9 +201,10 @@ def _describe(app: App, entry: Any) -> dict:
 
 def list_printers(app: App, req: Request) -> Response:
     app.registry.ensure_fresh()
+    loaded_media = app.store.loaded_media()
     return json_response(
         {
-            "printers": [_describe(app, e) for e in app.registry.entries()],
+            "printers": [_describe(app, e, loaded_media) for e in app.registry.entries()],
             # False when POST /api/printers would be refused (allow_ui_printers).
             "can_add_printer": app.registry.add_refusal() is None,
         }
@@ -338,16 +342,11 @@ def _variables(value: Any, where: str) -> dict | None:
     return value
 
 
-def _media_item(app: App, printer: str, media: str) -> dict | None:
-    try:
-        capabilities = app.registry.capabilities(printer)
-    except Exception:  # noqa: BLE001 - only used for a friendlier name
-        return None
-    return next((m for m in capabilities["media"] if m["keyword"] == media), None)
-
-
 def _media_name(app: App, printer: str, media: str) -> str:
-    item = _media_item(app, printer, media)
+    try:
+        item = find_media(app.registry.capabilities(printer), media)
+    except Exception:  # noqa: BLE001 - only used for a friendlier name
+        item = None
     return (item or {}).get("name") or media
 
 
@@ -361,7 +360,7 @@ def _check_loaded_media(app: App, printer: str, media: str, confirm: Any) -> Non
     """
     if confirm is not None and not isinstance(confirm, str):
         raise ApiError(422, "invalid", "confirm_media must be a media keyword")
-    loaded = app.store.loaded_media(printer)
+    loaded = app.store.loaded_media().get(printer)
     if loaded is None or loaded["media"] == media or confirm == media:
         return
     loaded_name = loaded.get("name") or _media_name(app, printer, loaded["media"])
@@ -388,46 +387,48 @@ def _record_loaded_media(app: App, printer: str, media: str) -> None:
         log.error("could not record the media loaded in %s: %s", printer, exc)
 
 
+def _page(raw: Any, where: str, max_copies: int) -> dict:
+    """One label of a print request: ``{bitmap, copies, queue_id, vars, template}``."""
+    if not isinstance(raw, dict):
+        raise ApiError(422, "invalid", f"{where or 'page'} must be an object")
+    prefix = f"{where}." if where else ""
+    bitmap = _decode_bitmap(raw.pop("bitmap_b64", None), f"{prefix}bitmap_b64")
+    copies = raw.get("copies", 1)
+    if isinstance(copies, bool) or not isinstance(copies, int) or not 1 <= copies <= max_copies:
+        raise ApiError(
+            422, "copies_invalid", f"{prefix}copies must be an integer from 1 to {max_copies}"
+        )
+    queue_id = raw.get("queue_id")
+    if queue_id is not None and (
+        not isinstance(queue_id, str) or not QUEUE_ID_RE.fullmatch(queue_id)
+    ):
+        raise ApiError(422, "invalid", f"{prefix}queue_id must be the id of a queued label")
+    return {
+        "bitmap": bitmap,
+        "copies": copies,
+        "queue_id": queue_id,
+        "vars": _variables(raw.get("vars"), f"{prefix}vars"),
+        # A one-label request's template is the request's own (read by print_label).
+        "template": _optional_string(raw, "template", None, 200) if where else None,
+    }
+
+
 def _pages(body: dict, max_copies: int) -> list[dict]:
-    """The labels of a print request, each ``{bitmap, copies, queue_id, vars, template}``.
+    """The labels of a print request.
 
     A request holds either one label (``bitmap_b64`` with ``copies``,
     ``queue_id`` and ``vars`` at the top level) or several (``pages``).
     """
     raw = body.pop("pages", None)
     if raw is None:
-        bitmap = _decode_bitmap(body.pop("bitmap_b64", None), "bitmap_b64")
-        return [{
-            "bitmap": bitmap,
-            "copies": body.get("copies", 1),
-            "queue_id": body.get("queue_id"),
-            "vars": _variables(body.get("vars"), "vars"),
-            "template": None,
-        }]
+        return [_page(body, "", max_copies)]
     if "bitmap_b64" in body or "queue_id" in body:
         raise ApiError(422, "invalid", "send either pages or bitmap_b64 and queue_id, not both")
     if not isinstance(raw, list) or not raw:
         raise ApiError(422, "invalid", "pages must be a non-empty array")
     if len(raw) > MAX_JOB_PAGES:
         raise ApiError(422, "invalid", f"a print job may hold at most {MAX_JOB_PAGES} pages")
-    pages = []
-    for i, page in enumerate(raw):
-        where = f"pages[{i}]"
-        if not isinstance(page, dict):
-            raise ApiError(422, "invalid", f"{where} must be an object")
-        bitmap = _decode_bitmap(page.pop("bitmap_b64", None), f"{where}.bitmap_b64")
-        copies = page.get("copies", 1)
-        if isinstance(copies, bool) or not isinstance(copies, int) or not 1 <= copies <= max_copies:
-            raise ApiError(
-                422, "copies_invalid", f"{where}.copies must be an integer from 1 to {max_copies}"
-            )
-        pages.append({
-            "bitmap": bitmap,
-            "copies": copies,
-            "queue_id": page.get("queue_id"),
-            "vars": _variables(page.get("vars"), f"{where}.vars"),
-            "template": _optional_string(page, "template", None, 200),
-        })
+    pages = [_page(page, f"pages[{i}]", max_copies) for i, page in enumerate(raw)]
     if sum(p["copies"] for p in pages) > MAX_JOB_PAGES:
         raise ApiError(
             422, "invalid", f"a print job may hold at most {MAX_JOB_PAGES} labels, copies included"
@@ -443,6 +444,9 @@ def print_label(app: App, req: Request, printer: str) -> Response:
     """
     _rate_limit(app, req)
     body = req.json_object()
+    # A "pages" request gets the several-label job and reply, however many
+    # of its labels are left to print.
+    several = "pages" in body
     pages = _pages(body, app.config.max_copies)
 
     template = _optional_string(body, "template", None, 200)
@@ -453,27 +457,19 @@ def print_label(app: App, req: Request, printer: str) -> Response:
 
     # A label already printed from the queue (perhaps by another client) is
     # not printed again: its page is left out of the job.
-    seen: set[str] = set()
-    skipped: list[str] = []
-    for page in pages:
-        queue_id = page["queue_id"]
-        if queue_id is None:
-            continue
-        if not isinstance(queue_id, str) or not QUEUE_ID_RE.fullmatch(queue_id):
-            raise ApiError(422, "invalid", "queue_id must be the id of a queued label")
-        if queue_id in seen:
-            raise ApiError(422, "invalid", f"queue_id {queue_id} appears twice")
-        seen.add(queue_id)
-        page["queued"] = app.store.get_queue_item(queue_id)
-        if page["queued"] is None:
-            skipped.append(queue_id)
-    pages = [p for p in pages if p["queue_id"] is None or p.get("queued") is not None]
+    queue_ids = [p["queue_id"] for p in pages if p["queue_id"] is not None]
+    if len(set(queue_ids)) != len(queue_ids):
+        twice = next(q for q in queue_ids if queue_ids.count(q) > 1)
+        raise ApiError(422, "invalid", f"queue_id {twice} appears twice")
+    queued = app.store.get_queue_items(queue_ids) if queue_ids else {}
+    skipped = [q for q in queue_ids if q not in queued]
+    pages = [p for p in pages if p["queue_id"] is None or p["queue_id"] in queued]
     if not pages:
         raise ApiError(404, "queue_item_not_found", "that label is no longer in the queue")
 
     _check_loaded_media(app, printer, media, body.get("confirm_media"))
 
-    if len(pages) == 1:
+    if not several:
         # One label: its copies are the job's copies.
         bitmaps: bytes | list[bytes] = pages[0]["bitmap"]
         copies = pages[0]["copies"]
@@ -496,8 +492,7 @@ def print_label(app: App, req: Request, printer: str) -> Response:
     _record_loaded_media(app, printer, media)
 
     time = _now()
-    removed: list[str] = []
-    history_ids: list[str | None] = []
+    entries = []
     for page in pages:
         entry = {
             "id": uuid.uuid4().hex,
@@ -514,28 +509,30 @@ def print_label(app: App, req: Request, printer: str) -> Response:
             "template": page["template"] or template,
             "vars": page["vars"],
         }
-        if page.get("queued") is not None:
+        if page["queue_id"] is not None:
             entry["queue_id"] = page["queue_id"]
-            entry["queue_source"] = page["queued"].get("source")
-            try:
-                if app.store.remove_from_queue(page["queue_id"]):
-                    removed.append(page["queue_id"])
-            except OSError as exc:  # printed; the item stays queued
-                log.error("could not remove %s from the queue: %s", page["queue_id"], exc)
+            entry["queue_source"] = queued[page["queue_id"]].get("source")
+        entries.append(entry)
+    removed: list[str] = []
+    if queued:
         try:
-            app.store.append_history(entry)
-            history_ids.append(entry["id"])
-        except OSError as exc:  # the label is already printing; do not report a failure
-            log.error("could not record print history: %s", exc)
-            history_ids.append(None)
+            removed = app.store.remove_from_queue(*(p["queue_id"] for p in pages if p["queue_id"]))
+        except OSError as exc:  # printed; the items stay queued
+            log.error("could not remove printed labels from the queue: %s", exc)
+    try:
+        app.store.append_history(*entries)
+        history_ids: list[str | None] = [e["id"] for e in entries]
+    except OSError as exc:  # the labels are already printing; do not report a failure
+        log.error("could not record print history: %s", exc)
+        history_ids = [None] * len(entries)
     result["labels"] = len(pages)
-    if len(pages) > 1:
+    if several:
         result["copies"] = 1
     if any(p["queue_id"] for p in pages):
-        result["queue_removed"] = removed if len(pages) > 1 else bool(removed)
+        result["queue_removed"] = removed if several else bool(removed)
     if skipped:
         result["queue_skipped"] = skipped
-    result["history_id"] = history_ids[0] if len(pages) == 1 else None
+    result["history_id"] = None if several else history_ids[0]
     result["history_ids"] = history_ids
     return json_response(result)
 
@@ -556,7 +553,7 @@ def calibrate(app: App, req: Request, printer: str) -> Response:
     media = _optional_string(body, "media", None, 255) or registry.resolve_default_media(
         settings, capabilities
     )
-    item = next((m for m in capabilities["media"] if m["keyword"] == media), None)
+    item = find_media(capabilities, media)
     if item is None:
         raise PrintRequestError(
             "media_unknown",

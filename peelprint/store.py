@@ -809,13 +809,15 @@ class Store:
             return {}
         return data if isinstance(data, dict) else {}
 
-    def loaded_media(self, printer_id: str) -> dict | None:
-        """``{"media": keyword, "name": ..., "time": ...}`` last printed on, or None."""
+    def loaded_media(self) -> dict[str, dict]:
+        """Printer id to ``{"media": keyword, "name": ..., "time": ...}`` last printed on."""
         with self._lock:
-            entry = self._read_loaded_media().get(printer_id)
-        if isinstance(entry, dict) and isinstance(entry.get("media"), str):
-            return entry
-        return None
+            data = self._read_loaded_media()
+        return {
+            printer: entry
+            for printer, entry in data.items()
+            if isinstance(entry, dict) and isinstance(entry.get("media"), str)
+        }
 
     def set_loaded_media(self, printer_id: str, media: str, name: str | None = None) -> None:
         """Record that ``printer_id`` has just printed on ``media``."""
@@ -827,7 +829,7 @@ class Store:
             data[printer_id] = {
                 "media": media,
                 "name": name,
-                "time": datetime.now(UTC).isoformat(timespec="seconds"),
+                "time": _iso(datetime.now(UTC).timestamp()),
             }
             payload = strict_dumps(data, indent=2, sort_keys=True) + "\n"
             atomic_write(self.loaded_media_path, payload.encode("utf-8"))
@@ -852,11 +854,11 @@ class Store:
                 entries.append(entry)
         return entries
 
-    def append_history(self, entry: dict) -> None:
-        """Add a print to the history, keeping only the newest ``history_limit``."""
+    def append_history(self, *new: dict) -> None:
+        """Add prints to the history, keeping only the newest ``history_limit``."""
         with self._lock:
             entries = self._read_history()
-            entries.append(entry)
+            entries.extend(new)
             entries = entries[-self.history_limit :]
             payload = "".join(
                 strict_dumps(item, separators=(",", ":")) + "\n"
@@ -953,20 +955,24 @@ class Store:
             self._write_queue(combined)
             return stored, len(combined)
 
-    def get_queue_item(self, item_id: str) -> dict | None:
+    def get_queue_items(self, item_ids: list[str]) -> dict[str, dict]:
+        """The queued items among ``item_ids``, by id; ids no longer queued are left out."""
+        wanted = set(item_ids)
         with self._lock:
             items, _ = self._read_queue()
-        return next((i for i in items if i.get("id") == item_id), None)
+        return {i["id"]: i for i in items if i.get("id") in wanted}
 
-    def remove_from_queue(self, item_id: str) -> bool:
-        """Remove one item; False when it is not (or no longer) queued."""
+    def remove_from_queue(self, *item_ids: str) -> list[str]:
+        """Remove items; returns the ids that were queued (and are now removed)."""
+        wanted = set(item_ids)
         with self._lock:
             items, _ = self._read_queue()
-            kept = [i for i in items if i.get("id") != item_id]
+            kept = [i for i in items if i.get("id") not in wanted]
             if len(kept) == len(items):
-                return False
+                return []
             self._write_queue(kept)
-            return True
+            removed = {i["id"] for i in items if i.get("id") in wanted}
+            return [i for i in item_ids if i in removed]
 
     def clear_queue(self) -> int:
         """Empty the queue; returns how many items were removed."""

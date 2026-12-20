@@ -164,7 +164,6 @@ export async function createServer({ client, allowPrint = false }) {
     };
   }
 
-  /** The print body for a rendered label, after the same checks the web app makes. */
   /** One rendered label as a page of a print job (see preflight.JobBatcher). */
   function jobPage(r, template, { slug, vars, n, copies, queueId = null }) {
     const recordSerial = varsModule.checkVariables(template).builtins.includes('n');
@@ -174,6 +173,7 @@ export async function createServer({ client, allowPrint = false }) {
   }
 
   const ROLL_ARG = 'label_roll_confirmed';
+  const GONE = 'no longer queued (printed or removed elsewhere)';
 
   /**
    * Send one job. The printer last printed on another label size: the roll
@@ -563,19 +563,20 @@ export async function createServer({ client, allowPrint = false }) {
       })));
     }
     jobs.push(batcher.flush());
+    const byId = new Map(items.map((i) => [i.id, i]));
     const sent = [];
     const skipped = [];
     for (const [index, job] of jobs.entries()) {
       let res;
       try {
-        // Only the first job can meet another roll; later ones are the same size.
+        // Only the first job sent can meet another roll; later ones are the same size.
         res = await sendJob(printer, job, { confirmed: args[ROLL_ARG], tool: 'print_queue' });
       } catch (e) {
         if (e.code === 'queue_item_not_found') {
-          for (const label of job.labels) skipped.push({ id: label.page.queue_id, reason: 'no longer queued (printed or removed elsewhere)' });
+          for (const label of job.labels) skipped.push({ id: label.page.queue_id, reason: GONE });
           continue;
         }
-        if (e instanceof ToolError && index === 0) throw e;
+        if (e instanceof ToolError && !sent.length) throw e;
         return {
           isError: true,
           content: [text({
@@ -588,22 +589,20 @@ export async function createServer({ client, allowPrint = false }) {
       const gone = new Set(res.queue_skipped ?? []);
       for (const label of job.labels) {
         const id = label.page.queue_id;
-        const item = items.find((i) => i.id === id);
-        if (gone.has(id)) skipped.push({ id, reason: 'no longer queued (printed or removed elsewhere)' });
-        else sent.push({ id, name: item?.name, job_id: res.job_id });
+        if (gone.has(id)) skipped.push({ id, reason: GONE });
+        else sent.push({ id, name: byId.get(id)?.name, job_id: res.job_id });
       }
     }
     const reply = {
       printed: sent.length, printer: printer.id, label_size: group.items.length ? jobs[0].mediaName : null,
-      jobs: [...new Set(sent.map((s) => s.job_id))].length, sent,
+      jobs: new Set(sent.map((s) => s.job_id)).size, sent,
       skipped: skipped.length ? skipped : undefined, ids_not_found: missing.length ? missing : undefined,
     };
     if (later.length) {
-      const next = later[0];
-      const nextName = rendered.get(next.items[0].id).geo.media?.name ?? next.media;
       reply.still_queued = later.map((g) => ({
         label_size: rendered.get(g.items[0].id).geo.media?.name ?? g.media, count: g.items.length, ids: g.items.map((i) => i.id),
       }));
+      const nextName = reply.still_queued[0].label_size;
       reply.next_step = `${later.reduce((sum, g) => sum + g.items.length, 0)} label(s) of other sizes are still queued. ` +
         `Ask the user to load a roll of ${nextName} labels and to tell you when it is in; then call print_queue again with ${ROLL_ARG}: true` +
         (args.ids ? ' and the same ids.' : '.');

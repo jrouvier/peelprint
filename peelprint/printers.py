@@ -167,6 +167,11 @@ class Catalog:
 # ---------------------------------------------------------------------------
 
 
+def find_media(capabilities: dict, keyword: str | None) -> dict | None:
+    """The advertised media item with ``keyword``, or None."""
+    return next((m for m in capabilities["media"] if m["keyword"] == keyword), None)
+
+
 def parse_media_keyword(keyword: str) -> tuple[int, int] | None:
     """Dimensions, in hundredths of a millimetre, from a PWG media size name.
 
@@ -783,7 +788,7 @@ class PrinterRegistry:
 
         if media is None:
             media = self.resolve_default_media(settings, capabilities)
-        item = next((m for m in capabilities["media"] if m["keyword"] == media), None)
+        item = find_media(capabilities, media)
         if item is None:
             raise PrintRequestError(
                 "media_unknown", f"{entry.name} does not advertise the media {media!r}"

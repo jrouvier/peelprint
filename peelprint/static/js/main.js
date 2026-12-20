@@ -723,29 +723,40 @@ class App extends EventTarget {
   }
 
   /**
-   * Send one job from a JobBatcher. When the printer last printed on another
-   * label size, the server asks for the roll change to be confirmed (409
-   * media_change): the person is asked, and the job is sent again once they
-   * have. opts.roll: { count, inRun } for the question. Resolves to the
-   * server's print result; throws RollNotChanged when they say no.
+   * Run send(extra), a print request with extra body fields. When the
+   * server says the printer last printed on another label size (409
+   * media_change), ask the person to change the roll, then send again with
+   * confirm_media. roll: { count, inRun } for the question, and the
+   * job's { media, mediaName } when the caller knows them (the server's
+   * reply fills in the rest). Throws RollNotChanged when they say no.
+   */
+  async withRollConfirm(printer, send, { count = 1, inRun = false, media, mediaName } = {}) {
+    try {
+      return await send({});
+    } catch (e) {
+      if (e.code !== 'media_change') throw e;
+      const keyword = media ?? e.body?.media;
+      if (!keyword) throw e;
+      const to = mediaName ?? e.body?.media_name ?? keyword;
+      const ok = await confirmRollChange({ printer, from: e.body?.loaded_media_name ?? 'other', to, count, inRun });
+      if (!ok) throw new RollNotChanged(to);
+      return send({ confirm_media: keyword });
+    }
+  }
+
+  /**
+   * Send one job from a JobBatcher, confirming a label roll change first
+   * when needed (withRollConfirm). opts.roll: { count, inRun } for that
+   * question. Resolves to the server's print result.
    */
   async sendJob(printer, job, { roll = {} } = {}) {
-    let body = job.body;
-    for (;;) {
-      try {
-        const res = await withRetry(() => api.print(printer.id, body));
-        printer.loaded_media = { media: job.media, name: job.mediaName };
-        return res;
-      } catch (e) {
-        if (e.code !== 'media_change' || body.confirm_media === job.media) throw e;
-        const ok = await confirmRollChange({
-          printer, from: e.body?.loaded_media_name ?? 'other', to: job.mediaName,
-          count: roll.count ?? job.labels.length, inRun: roll.inRun ?? false,
-        });
-        if (!ok) throw new RollNotChanged(job.mediaName);
-        body = { ...job.body, confirm_media: job.media };
-      }
-    }
+    const res = await this.withRollConfirm(
+      printer,
+      (extra) => withRetry(() => api.print(printer.id, { ...job.body, ...extra })),
+      { count: roll.count ?? job.labels.length, inRun: roll.inRun ?? false, media: job.media, mediaName: job.mediaName },
+    );
+    printer.loaded_media = { media: job.media, name: job.mediaName };
+    return res;
   }
 
   /**
@@ -828,16 +839,8 @@ class App extends EventTarget {
    * Print a calibration or test label (POST .../calibrate). Like any label it
    * feeds from the roll in the printer, so a new label size asks first.
    */
-  async calibrate(printer, body) {
-    try {
-      return await api.calibrate(printer.id, body);
-    } catch (e) {
-      if (e.code !== 'media_change') throw e;
-      const to = e.body?.media_name ?? e.body?.media;
-      const ok = await confirmRollChange({ printer, from: e.body?.loaded_media_name ?? 'other', to, count: 1 });
-      if (!ok) throw new RollNotChanged(to);
-      return api.calibrate(printer.id, { ...body, confirm_media: e.body.media });
-    }
+  calibrate(printer, body) {
+    return this.withRollConfirm(printer, (extra) => api.calibrate(printer.id, { ...body, ...extra }));
   }
 
   /** Poll the printer's jobs until the given ones finish, keeping the toast current. */
