@@ -434,10 +434,21 @@ ever print at that length.
   it. The Label panel has Length (Automatic, or Fixed with a number) and the
   orientation reads "Along the roll" or "Across the roll". The label takes
   its new length when a drag ends, not under the pointer.
-- **Not yet checked on hardware:** that the 420P's CUPS queue maps the custom
-  size in `media` to its PPD's custom page size. If it does not, labels print
-  at the queue's default page size, which with continuous paper on is still
-  cut after the last ink (D13).
+- **Result (2026-12-19, 420P, 12 mm tape, chain marks and continuous paper
+  on, lead-in page on):** a 20 mm automatic-length label (86 × 142 dots, sent
+  as `custom_12.14x20.04mm_…`) printed as one short label: the blank leader,
+  the chain mark, then the text starting 2 mm after the mark, as designed.
+  CUPS turns the custom size into a page of that length (34 × 56 pt, 85 × 140
+  dots at 180 dpi, ink dot for dot), checked with `cupsfilter` and the
+  queue's PPD without printing.
+- With continuous paper on, the 420P's driver still ends the label right
+  after its last ink (D13), so the blank that an automatic length leaves after
+  the last object does not come out on this printer: the gap before the first
+  object does, the gap after it does not.
+- **Open:** on that label the text sat about 2 mm off the middle of the tape,
+  as the "1" did in D13's test. The head is 64 dots (9 mm) wide and the page
+  86; which 64 columns the driver prints is not yet measured. The pixel test
+  label would show it.
 
 ## 4. Template format (v1)
 
