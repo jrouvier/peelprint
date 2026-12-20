@@ -241,8 +241,10 @@ def _length_range(attrs: dict[str, list]) -> dict | None:
     """The range of lengths the printer takes on continuous media, or None.
 
     A printer that prints custom lengths lists a size whose ``y-dimension``
-    is a range. ``{"min": .., "max": .., "margins": ..}`` in hundredths of a
-    millimetre; the margins are those of a custom size, when given.
+    is a range. ``{"min": .., "max": .., "widths": .., "margins": ..}`` in
+    hundredths of a millimetre; ``widths`` is the ``(least, greatest)`` width
+    of a custom size, or None when any width is taken, and the margins are
+    those of a custom size, when given.
     """
     for name in ("media-col-database", "media-size-supported"):
         for col in attrs.get(name, []):
@@ -257,12 +259,33 @@ def _length_range(attrs: dict[str, list]) -> dict | None:
                 value = _first(col, f"media-{side}-margin")
                 if isinstance(value, int) and not isinstance(value, bool):
                     margins[side] = value
+            x = _first(size, "x-dimension")
             return {
                 "min": y.lower,
                 "max": y.upper,
+                "widths": (x.lower, x.upper) if isinstance(x, IntRange) else None,
                 "margins": margins if len(margins) == 4 else None,
             }
     return None
+
+
+#: A fixed size at least this long (hundredths of a millimetre) is a roll, not a label.
+ROLL_LENGTH = 100_000
+
+
+def _is_roll(width: int, height: int, lengths: dict | None) -> bool:
+    """Whether a fixed size is a continuous roll that labels are cut from (DESIGN.md D14).
+
+    The printer must take custom lengths at this width, and the size must be
+    as long as the longest custom length or at least a metre long: drivers
+    list a roll at its nominal length, which need not be the range's end.
+    """
+    if lengths is None:
+        return False
+    widths = lengths["widths"]
+    if widths and not widths[0] - _DATABASE_TOLERANCE <= width <= widths[1] + _DATABASE_TOLERANCE:
+        return False
+    return height >= ROLL_LENGTH or abs(height - lengths["max"]) <= _DATABASE_TOLERANCE
 
 
 def custom_media_keyword(width: int, height: int) -> str:
@@ -319,10 +342,12 @@ def parse_capabilities(attrs: dict[str, list], catalog: Catalog) -> dict:
             width, height = row["x"], row["y"]
             if row["margins"]:
                 margins = {side: _mm(value) for side, value in row["margins"].items()}
-        # A size as long as the longest custom length is not a label: it is
-        # a continuous roll at its nominal full length (D14). A label on it
-        # is sent as a custom size, with a custom size's margins at its ends.
-        continuous = lengths is not None and abs(height - lengths["max"]) <= _DATABASE_TOLERANCE
+        # A roll at its nominal full length is not a label (D14). A label on
+        # it is sent as a custom size, with a custom size's margins at its
+        # ends, and can be no longer than a custom size may be.
+        continuous = _is_roll(width, height, lengths)
+        if continuous:
+            height = min(height, lengths["max"])
         if continuous and margins and lengths["margins"]:
             margins["top"] = _mm(lengths["margins"]["top"])
             margins["bottom"] = _mm(lengths["margins"]["bottom"])

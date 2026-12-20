@@ -358,7 +358,7 @@ backs up before the next. And it cannot tell which roll is loaded.
   queued and the roll to ask for next.
 
 **D13. Tape printers: a lead-in page, and the queue's driver options.**
-The DYMO LabelManager 420P (tape, through CUPS with the LabelManager 450 PPD)
+The DYMO LabelManager 420P (tape, through CUPS with the LabelManager 400 PPD)
 feeds about 7 mm of blank tape before a job's first label, so the tape does not
 jam. With the driver's chain marks on, marks print between the labels of a job
 but not between that blank start and label 1.
@@ -400,12 +400,15 @@ as a size at its nominal full length: the 420P's 12 mm tape is
 ever print at that length.
 - **Finding the rolls.** Such a printer also lists a size whose `y-dimension`
   is a range, in `media-col-database` or `media-size-supported`: the custom
-  lengths it takes. A fixed size as long as that range's upper bound is a roll.
+  lengths it takes. A fixed size is a roll when a custom size may have its width
+  and it is as long as that range's upper bound or at least a metre long:
+  drivers list a roll at a nominal length (1411.11 mm), which is the end of
+  the range under one DYMO driver and not under another.
   Its media item has `continuous: true` and `min_height_mm` (the range's lower
   bound), is named by its width ("12.1 mm continuous"), and takes its margins
   at the two ends from the range's entry (a custom size's margins) and across
-  the roll from its own. `height_mm` stays the nominal length, as the longest
-  label.
+  the roll from its own. `height_mm` is the nominal length, or the longest
+  custom length if that is shorter: the longest label.
 - **Printing.** On a continuous media item the bitmap must be the roll's width
   and may be any length from `min_height_mm` to `height_mm`. The job names a
   custom size of the bitmap's own length (`custom_12.14x23.99mm_…`, or the
@@ -434,21 +437,42 @@ ever print at that length.
   it. The Label panel has Length (Automatic, or Fixed with a number) and the
   orientation reads "Along the roll" or "Across the roll". The label takes
   its new length when a drag ends, not under the pointer.
-- **Result (2026-12-19, 420P, 12 mm tape, chain marks and continuous paper
-  on, lead-in page on):** a 20 mm automatic-length label (86 × 142 dots, sent
-  as `custom_12.14x20.04mm_…`) printed as one short label: the blank leader,
-  the chain mark, then the text starting 2 mm after the mark, as designed.
-  CUPS turns the custom size into a page of that length (34 × 56 pt, 85 × 140
-  dots at 180 dpi, ink dot for dot), checked with `cupsfilter` and the
-  queue's PPD without printing.
-- With continuous paper on, the 420P's driver still ends the label right
-  after its last ink (D13), so the blank that an automatic length leaves after
-  the last object does not come out on this printer: the gap before the first
-  object does, the gap after it does not.
-- **Open:** on that label the text sat about 2 mm off the middle of the tape,
-  as the "1" did in D13's test. The head is 64 dots (9 mm) wide and the page
-  86; which 64 columns the driver prints is not yet measured. The pixel test
-  label would show it.
+- **Result (2026-12-19, 420P, 12 mm tape, LabelManager 400 PPD, chain marks
+  and continuous paper on, lead-in page on):** a 20 mm automatic-length label
+  (86 × 142 dots, sent as `custom_12.14x20.04mm_…`) printed as one short
+  label: the blank leader, the chain mark, then the text starting 2 mm after
+  the mark, as designed. CUPS turns the custom size into a page of that
+  length (34 × 56 pt, 85 × 140 dots at 180 dpi, ink dot for dot), checked
+  with `cupsfilter` and the queue's PPD without printing.
+- With continuous paper on, the driver still ends the label right after its
+  last ink (D13), so the blank that an automatic length leaves after the last
+  object does not come out on this printer: the gap before the first object
+  does, the gap after it does not.
+- The pages of one job follow each other with no gap, and the chain mark is
+  printed over the boundary: a line 0.4 mm from the end of a page ran into
+  the mark. Keep about 1 mm clear at each end of a label.
+- **Which driver (2026-12-19).** There is no PPD for the 420P, and the
+  DYMO driver's other tape models place the print differently across the
+  tape. Measured on 12 mm tape (86 columns) with a label of full-width lines
+  and two diagonals from page edge to page edge, numbered every 10 columns:
+
+  | PPD | Columns printed | Printed band, in dots from one tape edge |
+  |---|---|---|
+  | LabelManager 400 | 22 to 85 (64) | 3 to 67: everything 19 dots (2.7 mm) off |
+  | LabelManager PnP | 24 to 63 (40) | 3 to 43 |
+  | **LabelManager 450** | 5 to 84 (80) | 3 to 82: centred to within 2 dots |
+
+  Use the LabelManager 450 PPD. All three print dot for dot; the 400 and
+  PnP start their line of dots at the same place and send too few of them.
+  The shift does not depend on what is on the label. With the 450 PPD the
+  advertised margins (0.99 mm a side) lie inside what really prints.
+- The driver's `DymoLabelAlignment` option does not move the print across
+  the tape (tested with the 400 PPD). `Left` turns the page half a turn and
+  puts about 17 mm of blank tape before a 7 mm label. Leave it at its
+  default.
+- With the 450 PPD a custom size may be up to 18.06 mm wide, so the 19 mm and
+  24 mm rolls are not continuous media: they stay fixed sizes too long to
+  print a test label on.
 
 ## 4. Template format (v1)
 

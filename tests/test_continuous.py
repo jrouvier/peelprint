@@ -9,7 +9,7 @@ import pytest
 
 from peelprint import pwgraster
 from peelprint.config import PrinterConfig
-from peelprint.printers import custom_media_keyword
+from peelprint.printers import _is_roll, custom_media_keyword
 from tests.fakeipp import FIXTURES, TAPE_PATH, FakePrinter, load_json_fixture
 
 ROLL = "custom_12.14x1411.11mm_12.14x1411.11mm"
@@ -130,6 +130,20 @@ def test_no_test_print_on_a_fixed_size_as_long_as_a_roll(start_server, base_conf
     # A size that is a label still prints.
     fixed = "custom_12.14x50.8mm_12.14x50.8mm"
     assert client.post("/api/printers/old/calibrate", {"media": fixed}).status == 200
+
+
+def test_a_roll_is_told_by_its_length_and_by_the_widths_a_custom_size_may_have():
+    """One printer under two drivers: custom lengths to 1.4 m, or to 4.5 m and 18 mm wide."""
+    exact = {"min": 564, "max": 141111, "widths": (141, 1355), "margins": None}
+    longer = {"min": 564, "max": 451556, "widths": (508, 1806), "margins": None}
+    for lengths in (exact, longer):
+        assert _is_roll(1214, 141111, lengths)  # the 12 mm roll at its nominal 1.4 m
+        assert not _is_roll(1214, 8890, lengths)  # a label
+        assert not _is_roll(2399, 141111, lengths)  # 24 mm: no custom size is that wide
+    assert _is_roll(1214, 451556, longer)
+    # A roll shorter than a metre, as long as the longest custom length; any width.
+    assert _is_roll(5402, 50000, {"min": 353, "max": 50000, "widths": None, "margins": None})
+    assert not _is_roll(1214, 141111, None)
 
 
 def test_custom_media_keyword():
