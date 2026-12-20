@@ -1,0 +1,53 @@
+*PPD-Adobe: "4.3"
+*% Written for PeelPrint's tests: the shape of a CUPS DYMO queue's PPD,
+*% with the option names and choices `lpoptions -l` lists for one.
+*% Not a copy of any driver's PPD; the invocation code is made up.
+*FormatVersion: "4.3"
+*LanguageEncoding: ISOLatin1
+*ModelName: "Test DYMO"
+*ShortNickName: "Test DYMO"
+*fr.Translation DymoCutOptions/Options de coupe: ""
+
+*OpenGroup: General/General
+*OpenUI *PageSize/Media Size: PickOne
+*DefaultPageSize: w167h288
+*PageSize w167h288/30256 Shipping: "<</PageSize[167 288]>>setpagedevice"
+*PageSize w154h64/30252 Address: "<</PageSize[154 64]>>setpagedevice"
+*CloseUI: *PageSize
+
+*OpenUI *Resolution/Output Resolution: PickOne
+*DefaultResolution: 300dpi
+*Resolution 300dpi/300 DPI: "<</HWResolution[300 300]>>setpagedevice"
+*Resolution 300x600dpi/300x600 DPI: "<</HWResolution[300 600]>>setpagedevice"
+*CloseUI: *Resolution
+*CloseGroup: General
+
+*OpenGroup: Dymo/Driver
+*OpenUI *DymoPrintDensity/Print Density: PickOne
+*OrderDependency: 10 AnySetup *DymoPrintDensity
+*DefaultDymoPrintDensity: Normal
+*DymoPrintDensity Light/Light: "<</cupsCompression 0>>
+setpagedevice"
+*End
+*DymoPrintDensity Medium/Medium: "<</cupsCompression 1>>setpagedevice"
+*DymoPrintDensity Normal/Normal: "<</cupsCompression 2>>setpagedevice"
+*DymoPrintDensity Dark/Dark: "<</cupsCompression 3>>setpagedevice"
+*fr.DymoPrintDensity Dark/Sombre: ""
+*CloseUI: *DymoPrintDensity
+
+*OpenUI *DymoContinuousPaper/Continuous Paper: PickOne
+*DefaultDymoContinuousPaper: 1
+*DymoContinuousPaper 0/0: "<</cupsMediaType 0>>setpagedevice"
+*DymoContinuousPaper 1/1: "<</cupsMediaType 1>>setpagedevice"
+*CloseUI: *DymoContinuousPaper
+
+*OpenUI *DymoOnlyOne/Only one choice: PickOne
+*DefaultDymoOnlyOne: A
+*DymoOnlyOne A/A: ""
+*CloseUI: *DymoOnlyOne
+
+*OpenUI *DymoMany/Several at once: PickMany
+*DymoMany A/A: ""
+*DymoMany B/B: ""
+*CloseUI: *DymoMany
+*CloseGroup: Dymo

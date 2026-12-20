@@ -801,6 +801,29 @@ class IppClient:
             )
         return payload
 
+    def get_ppd(self, max_bytes: int) -> bytes | None:
+        """The queue's PPD file, for a CUPS queue (``/printers/<name>``).
+
+        CUPS serves it at the queue's path plus ``.ppd``. None for any other
+        printer, or when there is no PPD (a driverless queue) or no answer:
+        the PPD only adds driver options, so its absence is not an error.
+        """
+        segments = self._path.split("?")[0].strip("/").split("/")
+        if len(segments) != 2 or segments[0] not in ("printers", "classes"):
+            return None
+        connection = self._connection()
+        try:
+            connection.request("GET", f"/{segments[0]}/{segments[1]}.ppd")
+            response = connection.getresponse()
+            if response.status != 200:
+                return None
+            payload = response.read(max_bytes + 1)
+        except (OSError, http.client.HTTPException):
+            return None
+        finally:
+            connection.close()
+        return payload if len(payload) <= max_bytes else None
+
     def request(
         self,
         operation: int,

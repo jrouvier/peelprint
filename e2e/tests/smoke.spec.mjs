@@ -118,6 +118,34 @@ test('calibration from printer settings: the arrow answer sets feed_rotation', a
   expect(rotation).toBe(90);
 });
 
+test('printer settings: the queue’s driver options and the lead-in page (D13)', async ({ page, request }) => {
+  await ensureDymo(request, { options: null, lead_in_page: null });
+  try {
+    await openApp(page);
+    await page.getByRole('button', { name: /^Printer: DYMO/ }).click();
+    await page.getByRole('menuitem', { name: /Printer settings/ }).click();
+    const settings = page.getByRole('dialog', { name: 'Printer settings' });
+
+    // From the fake queue's PPD: 0/1 choices read Off/On, and the queue's default is named.
+    const paper = settings.getByRole('combobox', { name: 'Continuous Paper' });
+    await expect(paper).toHaveValue('');
+    await expect(paper.locator('option').first()).toHaveText('Queue default (On)');
+    await paper.selectOption({ label: 'Off' });
+    await expect.poll(async () => (await getJSON(request, '/api/printers/dymo/settings')).options)
+      .toMatchObject({ DymoContinuousPaper: '0' });
+    // A choice from the PPD is not repeated as a Name = Value row.
+    await expect(settings.getByRole('textbox', { name: 'Option name' })).toHaveCount(0);
+
+    await settings.getByRole('checkbox', { name: 'Start each job with a blank label' }).check();
+    await expect.poll(async () => (await getJSON(request, '/api/printers/dymo/settings')).lead_in_page).toBe(true);
+    await settings.getByRole('combobox', { name: 'Continuous Paper' }).selectOption({ label: 'Queue default (On)' });
+    await expect.poll(async () => (await getJSON(request, '/api/printers/dymo/settings')).options)
+      .not.toHaveProperty('DymoContinuousPaper');
+  } finally {
+    await ensureDymo(request, { options: null, lead_in_page: null });
+  }
+});
+
 test('create a template with one of each object type, save, reload, reopen', async ({ page, request }) => {
   await ensureDymo(request);
   await deleteTemplates(request);

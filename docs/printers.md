@@ -1,8 +1,8 @@
 # Printer setup
 
 How to make a printer print the label the right way up, at the right size
-and pixel for pixel: the feed direction, the print format, driver options and
-the label stock catalog.
+and pixel for pixel: the feed direction, the print format, driver options, the
+lead-in page for tape printers and the label stock catalog.
 
 ## Calibration
 
@@ -116,6 +116,21 @@ effect of `lp -o Name=Value`, for PPD options such as the DYMO driver's
 options are allowed, and the attributes PeelPrint sets itself (`media`,
 `copies` and so on) cannot be overridden.
 
+For a CUPS queue (a URI ending in `/printers/QUEUE`), PeelPrint reads the
+queue's own options from its PPD, which CUPS serves at
+`/printers/QUEUE.ppd`. The same list is shown by `lpoptions -p QUEUE -l`.
+**Printer settings → Driver options** offers each one as a choice, next to
+"Queue default", which leaves the queue's own setting alone. A choice made
+there is stored in `options`. The label size and resolution are left out,
+because PeelPrint sets them itself. Options the PPD does not list can still be
+added as `Name = Value` rows below the choices. A printer without a PPD
+(driverless IPP Everywhere) shows only the rows.
+
+On a DYMO LabelManager queue, this is where to turn chain marks
+(`DymoCutOptions`: Cut or ChainMarks), continuous paper
+(`DymoContinuousPaper`) and a chain mark after the last label
+(`DymoPrintChainMarksAtDocEnd`) on or off.
+
 Whether CUPS applies options sent this way has not yet been confirmed on
 hardware. If an option has no effect, set it as a default on the queue
 instead:
@@ -126,6 +141,30 @@ lpadmin -p DYMO_LW450T -o DymoPrintDensity=Normal
 
 The bitmap is already 1-bit, so choose driver settings that do not halftone it
 again.
+
+## Lead-in page
+
+Some tape printers feed blank tape before the first label of every job, so the
+tape doesn't jam. The DYMO LabelManager 420P feeds about 7 mm. With chain marks
+on, the driver marks the tape between the labels of a job, but not between that
+blank start and the first label.
+
+Turn on **Printer settings → Lead-in page** (`lead_in_page = true`) and every
+job starts with a blank label of the same size. Its chain mark shows where
+your first label starts, so the blank start can be cut off cleanly. On the
+420P with continuous paper on, the blank label takes no tape at all: the job
+comes out as the blank start, a chain mark, then your first label. A single
+label printed in
+several copies is sent as that many pages after the blank one, so the blank
+label prints once per job.
+
+Leave it off on die-cut labels, such as a LabelWriter's: there the blank page
+uses up a whole label.
+
+With continuous paper on, the 420P ends each label right after its last
+printed dot, whatever the label size, but it keeps blank tape before the first
+one. Place the content against the edge that comes out first, or the label
+starts with an empty stretch.
 
 ## Label stock
 

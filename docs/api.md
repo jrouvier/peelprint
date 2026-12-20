@@ -9,11 +9,11 @@ Request and response bodies are JSON. Errors have the form
 | Method | Path | Purpose |
 |---|---|---|
 | GET | `/healthz` | Liveness: `{"status": "ok", "version": "..."}`. Never requires auth. |
-| GET | `/api/printers` | Printers with state, settings and cached capabilities (media list with catalog names, sizes in mm and pixels, margins, resolutions, formats), and `loaded_media`, the label size each last printed on. |
+| GET | `/api/printers` | Printers with state, settings and cached capabilities (media list with catalog names, sizes in mm and pixels, margins, resolutions, formats, and `driver_options`, the CUPS queue's own options read from its PPD), and `loaded_media`, the label size each last printed on. |
 | POST | `/api/printers` | Add a printer: `{uri, name?, id?, tls_verify?}`. |
 | DELETE | `/api/printers/{id}` | Remove a printer that was added through the API. |
 | POST | `/api/printers/{id}/refresh` | Query the printer's attributes again. |
-| GET, PUT | `/api/printers/{id}/settings` | Read or change `feed_rotation`, `format`, `default_media`, `options`, `media_mode`, `favorite_media`. `PUT` takes any subset; `null` resets a key. |
+| GET, PUT | `/api/printers/{id}/settings` | Read or change `feed_rotation`, `format`, `default_media`, `options`, `media_mode`, `favorite_media`, `lead_in_page`. `PUT` takes any subset; `null` resets a key. |
 | POST | `/api/printers/{id}/print` | Print one or more labels as one job. See below. |
 | POST | `/api/printers/{id}/calibrate` | Print a server-rendered test label: `{pattern?: "arrow" \| "pixels", media?, dpi?, format?, copies?, confirm_media?}`. |
 | GET | `/api/printers/{id}/jobs` | Active and recent jobs. `?which=active` for active only, `?limit=N`. |

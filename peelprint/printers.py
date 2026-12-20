@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
-from . import ipp, pdf, pwgraster
+from . import ipp, pdf, ppd, pwgraster
 from .config import (
     PRINTER_SETTING_DEFAULTS,
     Config,
@@ -316,6 +316,8 @@ def parse_capabilities(attrs: dict[str, list], catalog: Catalog) -> dict:
         "media_default": ipp._text(_first(attrs, "media-default")) or None,
         "copies_max": copies.upper if isinstance(copies, IntRange) else None,
         "print_scaling": _strings(attrs, "print-scaling-supported"),
+        #: From the queue's PPD (peelprint/ppd.py), filled in by refresh().
+        "driver_options": [],
     }
 
 
@@ -594,8 +596,11 @@ class PrinterRegistry:
         cache = self._cache(printer_id)
         with cache.lock:
             try:
-                attrs = self.client(entry).get_printer_attributes()
+                client = self.client(entry)
+                attrs = client.get_printer_attributes()
                 capabilities = parse_capabilities(attrs, self.catalog)
+                ppd_data = client.get_ppd(ppd.MAX_PPD_BYTES)
+                capabilities["driver_options"] = ppd.parse_options(ppd_data) if ppd_data else []
             except (IppError, ValueError) as exc:
                 # The detail stays in the log: it can hold whatever answered
                 # at that address. Clients get a fixed category.
@@ -723,6 +728,7 @@ class PrinterRegistry:
                     "media",
                     "media_default",
                     "print_scaling",
+                    "driver_options",
                 )
             }
             public["copies_max"] = self._copies_max(capabilities)
@@ -818,6 +824,16 @@ class PrinterRegistry:
         for page in pages:
             _check_bitmap(page, width_px, height_px, encoding)
         _check_size(item, width_px, height_px, resolution)
+        requested = {"copies": copies, "pages": len(pages)}
+
+        # A blank first page, so a printer that feeds tape before a job's
+        # first label marks where that label starts (DESIGN.md D13). The
+        # copies become pages, or the printer would repeat the blank page
+        # with every copy.
+        lead_in = settings["lead_in_page"]
+        if lead_in:
+            pages = [blank_page(width_px, height_px, encoding)] + pages * copies
+            copies = 1
 
         fmt = choose_format(format_override or settings["format"], capabilities["formats"],
                             entry.name)
@@ -864,8 +880,9 @@ class PrinterRegistry:
             raise PrinterUnavailable(public_error(exc)) from exc
 
         log.info(
-            "printed job %s on %s: %s, %d page(s) of %dx%d px, %s, copies=%d",
+            "printed job %s on %s: %s, %d page(s) of %dx%d px, %s, copies=%d%s",
             result.job_id, printer_id, fmt, len(pages), width_px, height_px, media, copies,
+            ", with a lead-in page" if lead_in else "",
         )
         return {
             "job_id": result.job_id,
@@ -880,8 +897,10 @@ class PrinterRegistry:
             "raster_type": raster_type,
             "document_bytes": len(document),
             "media": media,
-            "copies": copies,
-            "pages": len(pages),
+            # As asked for; with a lead-in page the job holds one more page,
+            # and the copies are sent as pages.
+            **requested,
+            "lead_in_page": lead_in,
             "dpi": resolution,
             "width_px": width_px,
             "height_px": height_px,
@@ -974,6 +993,12 @@ def _dpi_text(resolution: dict[str, int]) -> str:
     if resolution["x"] == resolution["y"]:
         return f"{resolution['x']} dpi"
     return f"{resolution['x']}x{resolution['y']} dpi"
+
+
+def blank_page(width_px: int, height_px: int, encoding: str) -> bytes:
+    """A page with nothing printed on it, in ``encoding``."""
+    size = pdf.bitmap_size(width_px, height_px, encoding)
+    return bytes(size) if encoding == "1bit" else b"\xff" * size
 
 
 def _check_bitmap(bitmap: bytes, width_px: Any, height_px: Any, encoding: Any) -> None:

@@ -59,6 +59,7 @@ PRINTER_SETTING_DEFAULTS: dict[str, Any] = {
     "options": {},
     "media_mode": "keyword",
     "favorite_media": [],
+    "lead_in_page": False,
 }
 
 #: How many label sizes a printer may have marked as favourites.
@@ -248,6 +249,10 @@ def validate_printer_settings(values: dict[str, Any]) -> dict[str, Any]:
             out[key] = value
         elif key == "options":
             out[key] = validate_options(value)
+        elif key == "lead_in_page":
+            if not isinstance(value, bool):
+                raise ValueError("lead_in_page must be true or false")
+            out[key] = value
         elif key == "favorite_media":
             if (
                 not isinstance(value, list)

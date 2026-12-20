@@ -135,6 +135,8 @@ class FakePrinter:
     attributes: list[Attribute]
     #: ``cups`` accepts any job attribute; ``everywhere`` reports unsupported ones.
     kind: str = "cups"
+    #: Served at the path plus ``.ppd``, as CUPS serves a queue's PPD.
+    ppd: bytes | None = None
 
     def get(self, name: str) -> list[Any]:
         for attribute in self.attributes:
@@ -145,7 +147,12 @@ class FakePrinter:
 
 def default_printers() -> list[FakePrinter]:
     return [
-        FakePrinter(DYMO_PATH, load_ipp_fixture(FIXTURES / "cups-dymo-lw450t.ipp"), "cups"),
+        FakePrinter(
+            DYMO_PATH,
+            load_ipp_fixture(FIXTURES / "cups-dymo-lw450t.ipp"),
+            "cups",
+            (FIXTURES / "cups-dymo.ppd").read_bytes(),
+        ),
         FakePrinter(
             EVERYWHERE_PATH,
             load_json_fixture(FIXTURES / "ipp-everywhere-label.json"),
@@ -219,9 +226,15 @@ class FakeIppServer:
                     return self._send(400, b"")
                 self._send(200, ipp.encode(fake.handle(self.path, request)))
 
-            def _send(self, status: int, body: bytes) -> None:
+            def do_GET(self) -> None:
+                printer = fake.printers.get(self.path.removesuffix(".ppd"))
+                if not self.path.endswith(".ppd") or printer is None or printer.ppd is None:
+                    return self._send(404, b"", "text/plain")
+                self._send(200, printer.ppd, "application/vnd.cups-ppd")
+
+            def _send(self, status: int, body: bytes, kind: str = "application/ipp") -> None:
                 self.send_response(status)
-                self.send_header("Content-Type", "application/ipp")
+                self.send_header("Content-Type", kind)
                 self.send_header("Content-Length", str(len(body)))
                 self.end_headers()
                 self.wfile.write(body)

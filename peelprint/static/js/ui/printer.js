@@ -1,11 +1,11 @@
 // Printers: the first-run setup card, adding a printer by IPP URI, the
 // calibration print with its four-way arrow picker (D6), per-printer settings
-// (feed_rotation, format, default media, extra options) and the
+// (feed_rotation, format, default media, lead-in page, driver options) and the
 // pixel-exactness test pattern (D5).
 
 import { api } from '../api.js';
 import {
-  h, clear, icon, iconButton, field, select, segmented, openDialog, confirmDialog, toast, shortcut, isMac,
+  h, clear, icon, iconButton, field, select, segmented, checkbox, openDialog, confirmDialog, toast, shortcut, isMac,
 } from './dom.js';
 import { stateDot, printerStateText } from './topbar.js';
 
@@ -270,11 +270,36 @@ export function openPrinterSettings(app, printerId) {
         field('New templates start on', def)));
     }
 
-    // Extra options (D5) and how the media is named in the job.
-    const options = Object.entries(s.options ?? {});
+    // Lead-in page (D13).
+    const leadIn = checkbox('Start each job with a blank label', !!s.lead_in_page,
+      (v) => put({ lead_in_page: v || null }, v ? 'Lead-in page on' : 'Lead-in page off'), { dataset: { fkey: 'lead-in' } });
+    dlg.body.append(h('section.settings-section', h('h3', 'Lead-in page'), leadIn,
+      h('p.field-hint', 'For tape printers that feed blank tape before a job’s first label, such as the DYMO LabelManager: the blank label gets a cut mark of its own, which shows where your first label starts. Leave it off on die-cut labels, where it wastes a label.')));
+
+    // Driver options: the queue's own (from its PPD) as choices, then any
+    // others as Name = Value rows (D5). Both are stored in settings.options.
+    const driverOptions = caps?.driver_options ?? [];
+    const known = new Set(driverOptions.map((o) => o.keyword));
+    const options = Object.entries(s.options ?? {}).filter(([n]) => !known.has(n));
+    const choiceLabel = (c) => (c.label !== c.value ? c.label : ({ 0: 'Off', 1: 'On', False: 'Off', True: 'On' })[c.value] ?? c.label);
+    const driverFields = driverOptions.map((o) => {
+      const current = s.options?.[o.keyword];
+      const fallback = o.choices.find((c) => c.value === o.default);
+      const sel = select([
+        ['', fallback ? `Queue default (${choiceLabel(fallback)})` : 'Queue default'],
+        ...o.choices.map((c) => [c.value, choiceLabel(c)]),
+      ], current === undefined ? '' : String(current), (v) => {
+        const next = { ...(s.options ?? {}) };
+        if (v) next[o.keyword] = v;
+        else delete next[o.keyword];
+        put({ options: next }, `${o.label} saved`);
+      });
+      sel.dataset.fkey = `drv-${o.keyword}`;
+      return field(o.label, sel);
+    });
     const rows = h('div.option-rows');
     const collect = () => {
-      const out = {};
+      const out = Object.fromEntries(Object.entries(s.options ?? {}).filter(([n]) => known.has(n)));
       for (const row of rows.querySelectorAll('.option-row')) {
         const [n, v] = row.querySelectorAll('input');
         if (n.value.trim() && v.value.trim()) out[n.value.trim()] = parseOptionValue(v.value);
@@ -294,7 +319,9 @@ export function openPrinterSettings(app, printerId) {
     const mode = select([['keyword', 'By name (media keyword)'], ['media-col', 'By dimensions (media-col)']], s.media_mode, (v) => put({ media_mode: v }, 'Saved'));
     mode.dataset.fkey = 'media-mode';
     dlg.body.append(h('section.settings-section', h('h3', 'Driver options'),
-      h('p.field-hint', 'Sent with every job, like lp -o Name=Value. For a DYMO: DymoPrintQuality=Text, DymoHalftoning=NLL.'),
+      driverFields.length ? h('p.field-hint', 'The print queue’s own settings. A choice here is sent with every job and wins over the queue’s default.') : null,
+      ...driverFields,
+      h('p.field-hint', driverFields.length ? 'Other options, sent with every job like lp -o Name=Value:' : 'Sent with every job, like lp -o Name=Value. For a DYMO: DymoPrintQuality=Text, DymoHalftoning=NLL.'),
       rows,
       h('button.btn', { type: 'button', dataset: { fkey: 'addopt' }, onclick: () => { const r = optionRow('', '', rows.childElementCount); rows.append(r); r.querySelector('input').focus(); } }, icon('plus'), 'Add an option'),
       field('Tell the printer the label size', mode, { hint: 'Switch to dimensions if labels come out on the wrong size.' })));

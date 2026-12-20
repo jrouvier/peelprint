@@ -75,6 +75,7 @@ def test_list_printers(client, fake):
         "options": {"DymoPrintDensity": "Normal", "DymoHalftoning": "NLL"},
         "media_mode": "keyword",
         "favorite_media": [],
+        "lead_in_page": False,
     }
     # default_media is a stock id in the config; it resolves to the printer's keyword.
     assert dymo["resolved"] == {
@@ -84,7 +85,13 @@ def test_list_printers(client, fake):
     assert set(caps) == {
         "make_and_model", "formats", "raster_types", "raster_resolutions", "resolutions",
         "resolution_default", "dpi", "media", "media_default", "print_scaling", "copies_max",
+        "driver_options",
     }
+    # From the queue's PPD; PageSize and Resolution are PeelPrint's to set.
+    assert [o["keyword"] for o in caps["driver_options"]] == [
+        "DymoPrintDensity", "DymoContinuousPaper",
+    ]
+    assert lp200["capabilities"]["driver_options"] == []  # not a CUPS queue: no PPD
     assert caps["dpi"] == 300 and caps["copies_max"] == 100  # capped by max_copies
     assert len(caps["media"]) == 40
     address = next(m for m in caps["media"] if m["keyword"] == ADDRESS)
@@ -205,6 +212,7 @@ def test_print_pdf_to_a_cups_queue(client, fake):
         "media": ADDRESS,
         "copies": 3,
         "pages": 1,
+        "lead_in_page": False,
         "labels": 1,
         "dpi": {"x": 300, "y": 300},
         "width_px": W,
@@ -551,6 +559,7 @@ def test_settings_roundtrip_and_persistence(client, server, start_server, base_c
         "options": {"DymoPrintQuality": "Graphics"},  # replaces the table from the config
         "media_mode": "media-col",
         "favorite_media": [],
+        "lead_in_page": False,
     }
     assert reply.json == expected
     assert client.get("/api/printers/dymo/settings").json == expected
@@ -902,6 +911,60 @@ def test_pages_print_as_one_job_with_copies_as_repeated_pages(client, fake):
     pages = pwgraster.read_pwg_pages(fake.jobs[1].document)
     assert [bitmap for _, bitmap in pages] == [first, second]
     assert all(header["total_page_count"] == 2 for header, _ in pages)
+
+
+def test_lead_in_page_comes_before_the_first_label(client, fake):
+    """D13: a blank first page, once per job, with copies sent as pages."""
+    assert client.put("/api/printers/dymo/settings", {"lead_in_page": True}).json[
+        "lead_in_page"
+    ] is True
+    client.put("/api/printers/dymo/settings", {"format": "pwg-raster"})
+    first, second = onebit(), patterns.pixel_pattern(W, H, "SECOND")
+    blank = bytes(len(first))
+
+    # Several labels: the blank page, then the labels and their copies.
+    body = pages_body([first, second])
+    body["pages"][1]["copies"] = 2
+    reply = client.post("/api/printers/dymo/print", body)
+    assert reply.status == 200, reply.body
+    assert reply.json["lead_in_page"] is True
+    assert (reply.json["pages"], reply.json["labels"], reply.json["copies"]) == (3, 2, 1)
+    pages = pwgraster.read_pwg_pages(fake.jobs[0].document)
+    assert [bitmap for _, bitmap in pages] == [blank, first, second, second]
+    assert fake.jobs[0].attributes["copies"] == [1]
+
+    # One label with copies: the printer would repeat a blank first page with
+    # every copy, so the copies become pages and the job is sent once.
+    reply = client.post("/api/printers/dymo/print", print_body(first, copies=3))
+    assert reply.status == 200, reply.body
+    assert (reply.json["pages"], reply.json["copies"]) == (1, 3)
+    pages = pwgraster.read_pwg_pages(fake.jobs[1].document)
+    assert [bitmap for _, bitmap in pages] == [blank, first, first, first]
+    assert fake.jobs[1].attributes["copies"] == [1]
+
+    # 8-bit grey: the lead-in page is white there too (thresholded to black_1).
+    gray = pwgraster.onebit_to_gray8(first, W, H)
+    reply = client.post("/api/printers/dymo/print", print_body(gray, encoding="gray8"))
+    assert reply.status == 200, reply.body
+    pages = pwgraster.read_pwg_pages(fake.jobs[2].document)
+    assert [bitmap for _, bitmap in pages] == [blank, first]
+
+    # PDF: one more page.
+    client.put("/api/printers/dymo/settings", {"format": "pdf"})
+    assert client.post("/api/printers/dymo/print", print_body(first)).status == 200
+    assert fake.jobs[3].document.count(b"/Type /Page ") == 2
+
+    # Off again: no extra page.
+    client.put("/api/printers/dymo/settings", {"lead_in_page": None})
+    reply = client.post("/api/printers/dymo/print", print_body(first, copies=2))
+    assert reply.json["lead_in_page"] is False
+    assert fake.jobs[4].document.count(b"/Type /Page ") == 1
+    assert fake.jobs[4].attributes["copies"] == [2]
+
+
+def test_lead_in_page_setting_is_validated(client):
+    reply = client.put("/api/printers/dymo/settings", {"lead_in_page": "yes"})
+    assert reply.status == 422 and "lead_in_page" in reply.json["error"]
 
 
 @pytest.mark.parametrize(

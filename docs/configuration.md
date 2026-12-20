@@ -99,10 +99,10 @@ server at start-up with a message that names the key.
 | `options` | `{}` | Extra job options. See [Extra driver options](printers.md#extra-driver-options). |
 | `media_mode` | `"keyword"` | `"keyword"` sends the size as the IPP `media` keyword. `"media-col"` sends it as a `media-col` collection with the size in hundredths of a millimetre. Try `"media-col"` if a label prints at the wrong size. |
 | `favorite_media` | `[]` | The label sizes you have for this printer, as media keywords or stock ids: `["dymo-30252", "dymo-30336"]`. They lead the label size list in the editor. The star next to a size in that list changes this setting. |
+| `lead_in_page` | `false` | Start every job with a blank label, for tape printers that feed blank tape before the first label. See [Lead-in page](printers.md#lead-in-page). |
 
-`feed_rotation`, `format`, `default_media`, `options`, `media_mode` and
-`favorite_media` can also
-be changed at run time (`PUT /api/printers/{id}/settings`). Those changes are
+`feed_rotation`, `format`, `default_media`, `options`, `media_mode`,
+`favorite_media` and `lead_in_page` can also be changed at run time (`PUT /api/printers/{id}/settings`). Those changes are
 stored in `settings.json` and **take precedence over `config.toml`**. To go
 back to the value in the file, set the key to `null` through the API.
 

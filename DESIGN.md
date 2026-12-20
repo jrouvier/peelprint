@@ -358,6 +358,41 @@ backs up before the next. And it cannot tell which roll is loaded.
   `print_queue` prints one size per call, and the reply lists the labels still
   queued and the roll to ask for next.
 
+**D13. Tape printers: a lead-in page, and the queue's driver options.**
+The DYMO LabelManager 420P (tape, through CUPS with the LabelManager 450 PPD)
+feeds about 7 mm of blank tape before a job's first label, so the tape does not
+jam. With the driver's chain marks on, marks print between the labels of a job
+but not between that blank start and label 1.
+- A per-printer `lead_in_page` setting (default off) puts one blank page, the
+  size of the labels, before the first label of every job, calibration prints
+  included. Its chain mark shows where label 1 starts. With the setting on, a
+  single label's IPP `copies` become pages, or the printer would repeat the
+  blank page with every copy. The reply's `pages` and `copies` still describe
+  the labels asked for, and `lead_in_page` says whether the blank page was
+  added. Off by default: on die-cut stock (the LabelWriter) it wastes a label.
+- **Result (2026-12-19, 420P, 12 mm tape, chain marks on, continuous paper
+  on):** a job of the blank lead-in page and one label came out as the usual
+  ~7 mm blank start, a chain mark, then the label. The blank page itself takes
+  no tape, so a completely blank page is enough; it needs no mark.
+- CUPS does not report a driver's own options in Get-Printer-Attributes, but
+  it serves the queue's PPD at `/printers/<queue>.ppd`. When a printer's URI
+  path is `/printers/<name>` or `/classes/<name>`, the server fetches that file
+  on each refresh and reads its PickOne and Boolean `*OpenUI` options
+  (`ppd.py`; not `PageSize`, `PageRegion` or `Resolution`, which PeelPrint
+  sets). They are `capabilities.driver_options`: keyword, label, choices and
+  the queue's default. The printer settings offer each one as a choice,
+  stored in `options` and sent with every job (D5). This is how chain marks
+  (`DymoCutOptions`) and continuous paper (`DymoContinuousPaper`) are turned on
+  and off, with no DYMO option names in PeelPrint. A missing PPD (a driverless
+  printer) means no driver options; it is not an error.
+- With the 420P's continuous paper on, the driver cuts each label off after
+  its last printed dot, whatever the page length, but keeps any blank tape
+  before the first one (measured: a "1" 22.6 mm into a 50.8 mm page printed
+  22 mm after the chain mark, and the tape ended right after it). So on
+  continuous tape a label's length runs from its leading edge to its last ink,
+  and content should start at the leading edge. With continuous paper off,
+  the driver pads each label to about 40 mm.
+
 ## 4. Template format (v1)
 
 All lengths are in **millimetres** (floats). The origin is the label's top-left,
@@ -435,7 +470,7 @@ application/json` and pass the Origin/Host check (CSRF defence, §8).
 | DELETE | `/api/printers/{id}/jobs/{job}` | Cancel a job |
 | POST | `/api/printers/{id}/print` | Body: `{media, width_px, height_px, encoding: "1bit"\|"gray8", job_name, template?, confirm_media?, pages: [{bitmap_b64, copies?, queue_id?, vars?, template?}]}` (or one label as `bitmap_b64`, `copies`, `queue_id`, `vars`). The bitmaps are already in page orientation and at the printer's dpi, and print as one job (D12). |
 | POST | `/api/printers/{id}/calibrate` | Print the orientation calibration label. The server renders this one itself, a simple arrow, so it works before the client knows the rotation. |
-| GET/PUT | `/api/printers/{id}/settings` | `feed_rotation`, `format`, default media, extra options |
+| GET/PUT | `/api/printers/{id}/settings` | `feed_rotation`, `format`, default media, extra options, `lead_in_page` |
 | GET | `/api/templates` | List of `{slug, name, media, updated}` |
 | GET/PUT/DELETE | `/api/templates/{slug}` | Template CRUD. PUT validates against the schema. |
 | POST | `/api/assets` | Image upload (≤ 5 MB, PNG/JPEG/GIF/WebP/SVG), returns `{hash}`. SVG is rasterised client-side and never served back as `image/svg+xml`, to rule out XSS. |
