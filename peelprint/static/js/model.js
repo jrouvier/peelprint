@@ -17,6 +17,11 @@
 // * A line runs from (x, y) to (x2, y2); it has no w/h.
 // * `media.width_mm` / `media.height_mm` are the design-orientation size.
 //   `orientation` is descriptive metadata kept in step by setOrientation().
+// * `media.continuous` marks a label for a continuous roll (D14): `along`
+//   names the side of the design that runs along the roll ('width' or
+//   'height'), and the other side is the roll's width. With `length: 'auto'`
+//   the label is as long as its objects need (continuousLength()), and the
+//   stored size along the roll is only the length it had when last saved.
 
 import { pathProblem, isVariableIcon } from './icons.js';
 
@@ -409,7 +414,22 @@ export const MEDIA_SCHEMA = {
   width_mm: num({ required: true, exclusiveMin: 0 }),
   height_mm: num({ required: true, exclusiveMin: 0 }),
   stock: { type: 'string-or-null', default: null },
+  // Present on a label for a continuous roll: see CONTINUOUS_SCHEMA.
+  continuous: { type: 'object' },
 };
+
+export const CONTINUOUS_AXES = ['width', 'height'];
+export const CONTINUOUS_LENGTHS = ['auto', 'fixed'];
+
+export const CONTINUOUS_SCHEMA = {
+  // The side of the design that runs along the roll.
+  along: oneOf(CONTINUOUS_AXES, { required: true }),
+  // 'auto': as long as the objects need. 'fixed': the stored size.
+  length: oneOf(CONTINUOUS_LENGTHS, { default: 'auto' }),
+};
+
+/** How long an automatic-length label with no objects is, in mm. */
+export const EMPTY_CONTINUOUS_MM = 40;
 
 export const VARIABLE_SCHEMA = {
   key: str({ required: true, minLength: 1 }),
@@ -441,6 +461,60 @@ export function newTemplate(opts = {}) {
     variables: [],
     objects: [],
   };
+}
+
+/** Is `template` a label for a continuous roll (media.continuous)? */
+export function isContinuous(template) {
+  return isPlainObject(template?.media?.continuous);
+}
+
+/** The side of a continuous label that runs along the roll: 'width' or 'height'. */
+export function continuousAxis(template) {
+  return template.media.continuous.along === 'height' ? 'height' : 'width';
+}
+
+/**
+ * How long a continuous label is, in mm, before a printer's limits.
+ * A fixed length is the stored size along the roll. An automatic length
+ * runs from the start of the label to the far edge of its last object, plus
+ * the gap the first object leaves at the start, so the objects sit in the
+ * middle. A label with no objects is EMPTY_CONTINUOUS_MM long.
+ */
+export function continuousLength(template) {
+  const width = continuousAxis(template) === 'width';
+  const stored = width ? template.media.width_mm : template.media.height_mm;
+  if (template.media.continuous.length === 'fixed') return stored;
+  let near = Infinity;
+  let far = -Infinity;
+  for (const obj of template.objects ?? []) {
+    const b = objectBounds(obj);
+    const a = width ? b.x : b.y;
+    const z = a + (width ? b.w : b.h);
+    if (!Number.isFinite(a) || !Number.isFinite(z)) continue;
+    near = Math.min(near, a);
+    far = Math.max(far, z);
+  }
+  if (far === -Infinity) return EMPTY_CONTINUOUS_MM;
+  return Math.round(Math.max(far + Math.max(0, near), 1) * 100) / 100;
+}
+
+/** A label's size in design orientation, { width_mm, height_mm }: an automatic length as it is now. */
+export function labelSize(template) {
+  const { width_mm, height_mm } = template.media;
+  if (!isContinuous(template)) return { width_mm, height_mm };
+  const length = continuousLength(template);
+  return continuousAxis(template) === 'height' ? { width_mm, height_mm: length } : { width_mm: length, height_mm };
+}
+
+/**
+ * Sets an automatic-length label's stored size along the roll to the length
+ * its objects need now, so what is saved and listed is its present size.
+ * Changes `template` itself; does nothing to any other label.
+ */
+export function syncContinuousSize(template) {
+  if (!isContinuous(template) || template.media.continuous.length === 'fixed') return template;
+  template.media[continuousAxis(template) === 'height' ? 'height_mm' : 'width_mm'] = continuousLength(template);
+  return template;
 }
 
 /** 'landscape' when width >= height, else 'portrait'. */
@@ -729,9 +803,14 @@ export function validateTemplate(template) {
 
   if (isPlainObject(template.media)) {
     checkRecord(template.media, MEDIA_SCHEMA, 'media', errors, unknownKeys);
+    if (isPlainObject(template.media.continuous)) {
+      checkRecord(template.media.continuous, CONTINUOUS_SCHEMA, 'media.continuous', errors, unknownKeys);
+    }
     const { width_mm: w, height_mm: h } = template.media;
     if (
       typeof w === 'number' && typeof h === 'number' && w !== h &&
+      // An automatic-length label changes shape as its objects move.
+      !isPlainObject(template.media.continuous) &&
       ORIENTATIONS.includes(template.orientation) && orientationOf(w, h) !== template.orientation
     ) {
       warnings.push({

@@ -235,14 +235,28 @@ export async function createServer({ client, allowPrint = false }) {
 
   tool('list_printers', {
     title: 'List printers and label sizes',
-    description: 'Printers PeelPrint knows, with state, resolution and every label size they have: its name, its size in design orientation (landscape and portrait) and the printable margins in that orientation.',
+    description: 'Printers PeelPrint knows, with state, resolution and every label size they have: its name, its size in design orientation (landscape and portrait) and the printable margins in that orientation. A continuous roll (tape) is listed with its width and the range of label lengths; see "Continuous rolls" in the format guide.',
     inputSchema: z.object({}),
     annotations: { readOnlyHint: true },
   }, async () => {
     const list = await printers();
     return json(list.map((p) => {
       const caps = p.capabilities;
-      const media = (caps?.media ?? []).filter((m) => m.height_mm <= 1000).map((m) => {
+      const media = (caps?.media ?? []).filter((m) => m.continuous || m.height_mm <= 1000).map((m) => {
+        if (m.continuous) {
+          // A roll: the label is cut to length. Margins are those of a label along the roll.
+          const sample = { media: { width_mm: 40, height_mm: m.width_mm, stock: m.stock ?? null, continuous: { along: 'width', length: 'fixed' } }, objects: [] };
+          const out = {
+            keyword: m.keyword, name: m.name, stock: m.stock ?? null,
+            continuous: {
+              roll_width_mm: m.width_mm, min_length_mm: m.min_height_mm, max_length_mm: m.height_mm,
+              printable_margins_mm_along_width: geometry.computeGeometry(sample, p).margins,
+              use: `media: { width_mm: <length>, height_mm: ${m.width_mm}, continuous: { along: "width", length: "auto" } }`,
+            },
+          };
+          if (m.keyword === p.resolved?.media) out.default = true;
+          return out;
+        }
         const long = Math.max(m.width_mm, m.height_mm);
         const short = Math.min(m.width_mm, m.height_mm);
         const layout = (w, h) => {
@@ -339,6 +353,7 @@ export async function createServer({ client, allowPrint = false }) {
   }, async ({ template: given, slug, etag }) => {
     const template = await withIconPaths(given);
     requireValid(template);
+    model.syncContinuousSize(template);
     let saved;
     if (etag) {
       if (!slug) throw new ToolError('Updating needs the slug as well as the etag.');

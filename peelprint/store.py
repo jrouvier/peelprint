@@ -429,6 +429,13 @@ def validate_template(doc: Any) -> dict:
     media_check.number("height_mm", required=True, exclusive_minimum=0, maximum=_MAX_MM)
     if media.get("stock") is not None:
         media_check.string("stock", max_length=100)
+    if "continuous" in media:
+        # A label for a continuous roll (DESIGN.md D14).
+        if not isinstance(media["continuous"], dict):
+            raise ValidationError("template.media.continuous must be an object")
+        roll_check = _Checker(media["continuous"], "template.media.continuous")
+        roll_check.choice("along", ("width", "height"), required=True)
+        roll_check.choice("length", ("auto", "fixed"))
 
     check.choice("orientation", ("landscape", "portrait"))
     check.choice("shape", ("rect", "rounded", "ellipse"))

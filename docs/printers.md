@@ -55,6 +55,32 @@ with:
 Every other size is still there below, and the search box finds any of them by
 product number or dimensions.
 
+## Tape and continuous rolls
+
+A printer that cuts labels to length, such as a tape label maker, lists each
+roll as one very long "size": a 12 mm tape shows up as 12.1 × 1411.1 mm, the
+whole roll. PeelPrint recognises these when the printer also reports the range
+of lengths it can cut, and shows them as **12.1 mm continuous**. It never
+prints a label the length of the roll.
+
+On a continuous size, the Label panel has a **Length** setting:
+
+- **Automatic** makes the label as long as its objects need. It ends as far
+  after the last object as the first object is from the start, so the objects
+  sit in the middle. An empty label is 40 mm long so there is room to work.
+- **Fixed** keeps the length you type, whatever is on the label.
+
+**Orientation** says which way the design runs: along the roll (the usual
+tape label, text running down the tape) or across it.
+
+The length follows the objects' frames, not the ink inside them: a wide text
+box makes a long label even if its text is short. Size the box to the text.
+Every label of a batch has the same length.
+
+Calibration and test prints on a continuous size are 40 mm long. A very long
+size that the printer does not report a length range for cannot be cut short,
+so PeelPrint refuses to print a test label on it; choose a shorter size.
+
 ## Print format: PDF or PWG raster
 
 PeelPrint always has a finished bitmap at the printer's resolution. The

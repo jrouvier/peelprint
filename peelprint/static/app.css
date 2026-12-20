@@ -161,6 +161,9 @@ select.input { padding-right: 4px; }
 .field-label { color: var(--ink-2); font-size: 12px; }
 .field-hint { color: var(--ink-3); font-size: 12px; }
 .field-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+/* A choice with its number beside it (a roll label's length): the choice keeps its width. */
+.field-row.choice-num > .segmented { flex: none; align-self: center; }
+.field-row.choice-num > .num-wrap { flex: 1; min-width: 0; }
 .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 10px; align-items: center; }
 
 .check { display: inline-flex; align-items: center; gap: 7px; cursor: pointer; min-height: 24px; }

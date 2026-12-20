@@ -11,7 +11,7 @@
 // page). A label designed the other way round on the same media needs a
 // quarter turn less, so a design is never squeezed into the wrong aspect.
 
-import { objectBounds } from './model.js';
+import { objectBounds, isContinuous, continuousAxis, continuousLength } from './model.js';
 
 /** "88.9" style millimetres for messages. */
 export function fmtMm(v) {
@@ -25,12 +25,25 @@ export function fmtSize(w, h_) {
 
 const close = (a, b, tol) => Math.abs(a - b) <= tol;
 
-/** The printer media item a template's media corresponds to, or null. */
+/**
+ * The printer media item a template's media corresponds to, or null. A
+ * label for a continuous roll (media.continuous) matches the roll of its
+ * width; any other label matches a fixed size, never a roll.
+ */
 export function matchMedia(templateMedia, mediaList) {
   if (!templateMedia || !mediaList) return null;
   const { width_mm: w, height_mm: h, stock } = templateMedia;
   let best = null;
+  if (templateMedia.continuous) {
+    const across = templateMedia.continuous.along === 'height' ? w : h;
+    for (const m of mediaList) {
+      const d = Math.abs(m.width_mm - across);
+      if (m.continuous && d <= 0.5 && (!best || d < best.rank)) best = { rank: d, m };
+    }
+    return best ? best.m : null;
+  }
   for (const m of mediaList) {
+    if (m.continuous) continue;
     const d = Math.min(
       Math.max(Math.abs(m.width_mm - w), Math.abs(m.height_mm - h)),
       Math.max(Math.abs(m.width_mm - h), Math.abs(m.height_mm - w)),
@@ -46,10 +59,13 @@ export function matchMedia(templateMedia, mediaList) {
 /** Clockwise rotation (0/90/180/270) from design to page for this template on this media. */
 export function pageRotation(templateMedia, media, feedRotation) {
   const r = ((Number(feedRotation) || 0) % 360 + 360) % 360;
-  const square = close(media.width_mm, media.height_mm, 0.5);
+  // On a roll the page is as long as the label, so its shape says nothing:
+  // the side of the design that runs along the roll is the page's height.
+  const roll = templateMedia.continuous && media.continuous;
+  const square = !roll && close(media.width_mm, media.height_mm, 0.5);
   if (square) return r;
-  const designWide = templateMedia.width_mm >= templateMedia.height_mm;
-  const pageWide = media.width_mm >= media.height_mm;
+  const designWide = roll ? templateMedia.continuous.along !== 'height' : templateMedia.width_mm >= templateMedia.height_mm;
+  const pageWide = roll ? false : media.width_mm >= media.height_mm;
   const needSwap = designWide !== pageWide;
   const swaps = r % 180 === 90;
   if (swaps === needSwap) return r;
@@ -70,17 +86,29 @@ export function designMargins(pageMargins, rotation) {
 /**
  * Everything needed to draw and print `template` on `printer`:
  * { dpi, dpiParam, media, rotation, labelW, labelH, widthPx, heightPx,
- *   margins, problem }. `media` is null when the printer has no such size
- * (or there is no printer); the label then takes the template's own size.
- * `printer` is an entry of GET /api/printers.
+ *   margins, problem, continuous }. `media` is null when the printer has no
+ * such size (or there is no printer); the label then takes the template's
+ * own size. `printer` is an entry of GET /api/printers.
+ *
+ * For a label on a continuous roll, `continuous` is { along, auto, lengthMm,
+ * minMm, maxMm }: its length (automatic or fixed, held to what the printer
+ * takes) replaces the template's stored size along the roll.
  */
 export function computeGeometry(template, printer) {
   const caps = printer?.capabilities ?? null;
   const tm = template.media;
+  const roll = isContinuous(template);
   const geo = {
     dpi: 300, dpiParam: null, media: null, rotation: 0, labelW: tm.width_mm, labelH: tm.height_mm,
-    widthPx: null, heightPx: null, margins: null, problem: null,
+    widthPx: null, heightPx: null, margins: null, problem: null, continuous: null,
   };
+  if (roll) {
+    const along = continuousAxis(template);
+    const lengthMm = continuousLength(template);
+    geo.continuous = { along, auto: tm.continuous.length !== 'fixed', lengthMm, minMm: null, maxMm: null };
+    if (along === 'width') geo.labelW = lengthMm;
+    else geo.labelH = lengthMm;
+  }
   if (!printer) {
     geo.problem = 'No printer is set up yet.';
     return geo;
@@ -105,7 +133,10 @@ export function computeGeometry(template, printer) {
   }
   const media = matchMedia(tm, caps.media);
   if (!media) {
-    geo.problem = geo.problem ?? `${printer.name} has no ${fmtSize(tm.width_mm, tm.height_mm)} label. Choose one of its label sizes to print.`;
+    const what = roll
+      ? `${fmtMm(Math.round((geo.continuous.along === 'width' ? tm.height_mm : tm.width_mm) * 10) / 10)} mm continuous roll`
+      : `${fmtSize(tm.width_mm, tm.height_mm)} label`;
+    geo.problem = geo.problem ?? `${printer.name} has no ${what}. Choose one of its label sizes to print.`;
     return geo;
   }
   geo.media = media;
@@ -113,9 +144,17 @@ export function computeGeometry(template, printer) {
   const swap = geo.rotation % 180 === 90;
   const px = (mm) => Math.max(1, Math.round((mm / 25.4) * geo.dpi));
   const pageW = atDefault && media.width_px ? media.width_px : px(media.width_mm);
-  const pageH = atDefault && media.height_px ? media.height_px : px(media.height_mm);
-  geo.labelW = swap ? media.height_mm : media.width_mm;
-  geo.labelH = swap ? media.width_mm : media.height_mm;
+  // A roll's label is as long as it needs to be, within what the printer takes.
+  let pageLen = media.height_mm;
+  if (roll) {
+    geo.continuous.minMm = media.min_height_mm ?? 0;
+    geo.continuous.maxMm = media.height_mm;
+    pageLen = Math.min(Math.max(geo.continuous.lengthMm, geo.continuous.minMm), geo.continuous.maxMm);
+    geo.continuous.lengthMm = pageLen;
+  }
+  const pageH = !roll && atDefault && media.height_px ? media.height_px : px(pageLen);
+  geo.labelW = swap ? pageLen : media.width_mm;
+  geo.labelH = swap ? media.width_mm : pageLen;
   geo.widthPx = swap ? pageH : pageW;
   geo.heightPx = swap ? pageW : pageH;
   geo.margins = designMargins(media.margins_mm, geo.rotation);

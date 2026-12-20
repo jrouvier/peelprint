@@ -15,7 +15,7 @@ Request and response bodies are JSON. Errors have the form
 | POST | `/api/printers/{id}/refresh` | Query the printer's attributes again. |
 | GET, PUT | `/api/printers/{id}/settings` | Read or change `feed_rotation`, `format`, `default_media`, `options`, `media_mode`, `favorite_media`, `lead_in_page`. `PUT` takes any subset; `null` resets a key. |
 | POST | `/api/printers/{id}/print` | Print one or more labels as one job. See below. |
-| POST | `/api/printers/{id}/calibrate` | Print a server-rendered test label: `{pattern?: "arrow" \| "pixels", media?, dpi?, format?, copies?, confirm_media?}`. |
+| POST | `/api/printers/{id}/calibrate` | Print a server-rendered test label: `{pattern?: "arrow" \| "pixels", media?, dpi?, format?, copies?, confirm_media?}`. On a continuous roll the label is 40 mm long; a fixed size over 500 mm is refused (`422 media_too_long`). |
 | GET | `/api/printers/{id}/jobs` | Active and recent jobs. `?which=active` for active only, `?limit=N`. |
 | DELETE | `/api/printers/{id}/jobs/{job}` | Cancel a job. |
 | GET | `/api/templates` | List of `{slug, name, media, updated}`. |
@@ -54,6 +54,11 @@ of several pages, which a label printer feeds without stopping in between:
 - The bitmaps must already be in page orientation (rotated by `feed_rotation`)
   and at the printer's resolution, and all the same size. A bitmap whose size
   does not match the media is refused, with a hint if it looks unrotated.
+- On a continuous roll (a media item with `continuous: true`) the bitmaps
+  must be the roll's width and may be any length from the item's
+  `min_height_mm` to its `height_mm`. Name the roll's keyword in `media`; the
+  printer is told a custom size of the bitmap's length, returned as
+  `media_sent`.
 - `encoding` is `"1bit"` (rows packed most significant bit first and padded to
   whole bytes; a set bit is black) or `"gray8"`.
 - A page's `copies` repeat it in the job. A job holds at most 500 labels,

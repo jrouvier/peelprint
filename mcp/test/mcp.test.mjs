@@ -83,6 +83,12 @@ before(async () => {
     `uri = "ipp://127.0.0.1:${ippPort}/printers/DYMO_LW450T"`,
     'feed_rotation = 270',
     '',
+    // A tape label maker, for labels on a continuous roll (DESIGN.md D14).
+    '[[printer]]',
+    'id = "tape"',
+    'name = "Tape label maker"',
+    `uri = "ipp://127.0.0.1:${ippPort}/printers/TAPE"`,
+    '',
   ].join('\n'));
   const run = (args) => {
     const p = spawn(python, args, { cwd: repo, stdio: ['ignore', 'ignore', 'pipe'] });
@@ -183,6 +189,33 @@ describe('stdio, queue only (the default)', () => {
     assert.ok(data.warnings.some((w) => w.code === 'empty-variable' && w.key === 'item'));
     const img = await loadImage(Buffer.from(images[0].data, 'base64'));
     assert.deepEqual([img.width, img.height], [1050, 329]);
+  });
+
+  test('a continuous roll: listed with its lengths, and a label as long as its objects', async () => {
+    const { data } = await call(client, 'list_printers');
+    const tape = data.find((p) => p.id === 'tape');
+    const roll = tape.media.find((m) => m.default);
+    assert.equal(roll.name, '12.1 mm continuous');
+    assert.deepEqual(
+      [roll.continuous.roll_width_mm, roll.continuous.min_length_mm, roll.continuous.max_length_mm],
+      [12.14, 5.64, 1411.11],
+    );
+    assert.deepEqual(roll.continuous.printable_margins_mm_along_width, { top: 3.25, right: 0, bottom: 3.25, left: 0 });
+    assert.equal(roll.landscape, undefined);
+    assert.match((await call(client, 'get_format_guide')).data, /media\.continuous/);
+
+    const template = {
+      peelprint: 1, name: 'Tape', objects: [{ id: 'o1', type: 'rect', x: 2, y: 3.5, w: 20, h: 5, fill: true }],
+      media: { width_mm: 999, height_mm: 12.14, continuous: { along: 'width', length: 'auto' } },
+    };
+    const preview = await call(client, 'preview_label', { template, vars: {}, printer: 'tape' });
+    assert.deepEqual([preview.data.bitmap.width_px, preview.data.bitmap.height_px], [170, 86]);
+    assert.equal(preview.data.can_print_here, true);
+    // Saved with the size it has, not the one that was given.
+    const saved = await call(client, 'save_template', { template, slug: 'tape-auto' });
+    assert.equal(saved.res.isError, undefined, JSON.stringify(saved.data));
+    const back = await call(client, 'get_template', { slug: 'tape-auto' });
+    assert.equal(back.data.template.media.width_mm, 24);
   });
 
   test('fonts installed on the server are listed and drawn', async () => {

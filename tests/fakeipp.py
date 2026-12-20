@@ -42,6 +42,7 @@ from peelprint.ipp import Attribute, Group, Message, Op, Tag, Value
 FIXTURES = Path(__file__).parent / "fixtures"
 DYMO_PATH = "/printers/DYMO_LW450T"
 EVERYWHERE_PATH = "/ipp/print"
+TAPE_PATH = "/printers/TAPE"
 
 STATUS_OK = 0x0000
 STATUS_OK_IGNORED = 0x0001
@@ -145,6 +146,23 @@ class FakePrinter:
         return []
 
 
+def _in_custom_range(printer: FakePrinter, media: str) -> bool:
+    """Is ``media`` a custom size within the printer's ``media-size-supported`` range?"""
+    from peelprint.printers import parse_media_keyword  # imports ipp; keep this module light
+
+    size = parse_media_keyword(media) if isinstance(media, str) else None
+    if size is None:
+        return False
+    for entry in printer.get("media-size-supported"):
+        x, y = entry["x-dimension"][0], entry["y-dimension"][0]
+        if (
+            isinstance(x, ipp.IntRange) and isinstance(y, ipp.IntRange)
+            and x.lower <= size[0] <= x.upper and y.lower <= size[1] <= y.upper
+        ):
+            return True
+    return False
+
+
 def default_printers() -> list[FakePrinter]:
     return [
         FakePrinter(
@@ -158,6 +176,8 @@ def default_printers() -> list[FakePrinter]:
             load_json_fixture(FIXTURES / "ipp-everywhere-label.json"),
             "everywhere",
         ),
+        # A tape label maker: continuous rolls and a custom length range.
+        FakePrinter(TAPE_PATH, load_json_fixture(FIXTURES / "cups-tape.json"), "cups"),
     ]
 
 
@@ -430,7 +450,11 @@ class FakeIppServer:
                 request, STATUS_ATTRIBUTES_NOT_SUPPORTED, f"Bad copies value {copies}."
             )
         media = (attributes.get("media") or [None])[0]
-        if media is not None and media not in printer.get("media-supported"):
+        if (
+            media is not None
+            and media not in printer.get("media-supported")
+            and not _in_custom_range(printer, media)
+        ):
             return self._reply(
                 request, STATUS_ATTRIBUTES_NOT_SUPPORTED, f"Unsupported media \"{media}\"."
             )

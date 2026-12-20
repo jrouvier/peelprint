@@ -4,6 +4,7 @@
 import { api } from '../api.js';
 import { h, clear, icon, openDialog, toast, timeAgo, fmtSize } from './dom.js';
 import { computeGeometry } from '../geometry.js';
+import { labelSize } from '../model.js';
 import { bitmapToRGBA } from '../bitmap.js';
 
 const SOURCE_TEXT = { ui: 'from the editor', mcp: 'from an AI assistant (MCP)', api: 'from the API' };
@@ -45,7 +46,7 @@ function thumbnail(app, item, render) {
 async function openPreview(app, item) {
   const canvas = h('canvas.queue-preview', { role: 'img', 'aria-label': `${item.name} as it will print` });
   const vars = summariseVars(item.n > 1 ? { ...item.vars, n: item.n } : item.vars);
-  const media = item.template?.media;
+  const media = item.template?.media ? labelSize(item.template) : null;
   const meta = h('p.queue-preview-meta');
   const dlg = openDialog({ title: item.name, body: [canvas, meta], className: 'dialog-preview' });
   const bitmap = await labelBitmap(app, item);
@@ -199,7 +200,7 @@ export function openActivity(app, initialTab = 'jobs') {
     const list = h('ul.job-list');
     items.forEach((item, i) => {
       const vars = summariseVars(item.n > 1 ? { ...item.vars, n: item.n } : item.vars);
-      const media = item.template?.media;
+      const media = item.template?.media ? labelSize(item.template) : null;
       const edit = h('button.btn.small', {
         type: 'button', disabled: running, 'aria-label': `Edit ${item.name}`,
         title: 'Open this label in the editor to change it, then put it back in the queue',

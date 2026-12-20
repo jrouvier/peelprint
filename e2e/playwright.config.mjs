@@ -65,6 +65,13 @@ if (!process.env.PEELPRINT_E2E_BASE_URL) {
     `uri = "ipp://127.0.0.1:${ippPort}/printers/DYMO_LW450T"`,
     'feed_rotation = 270',
     '',
+    // A tape label maker, for labels on a continuous roll (DESIGN.md D14).
+    '[[printer]]',
+    'id = "tape"',
+    'name = "Tape label maker"',
+    `uri = "ipp://127.0.0.1:${ippPort}/printers/TAPE"`,
+    'feed_rotation = 90',
+    '',
   ].join('\n'));
   Object.assign(process.env, {
     PEELPRINT_E2E_BASE_URL: `http://127.0.0.1:${appPort}`,

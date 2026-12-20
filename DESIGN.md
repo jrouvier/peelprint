@@ -142,9 +142,8 @@ dimensions within ±0.5 mm. Unmatched sizes show their dimensions.
     (Zebra, Rollo)
 
   The catalog is plain JSON so people can add stock by pull request.
-- Media that is both continuous and variable-length (Brother continuous rolls)
-  is a later-phase item. Design the size model so a label can have a "length:
-  auto/fixed" property, but don't build it in v1.
+- Media that is both continuous and variable-length (tape, Brother continuous
+  rolls) has a "length: auto/fixed" property: see D14.
 
 **D5. Printing submits a PDF or PWG raster, chosen per printer.** Both writers
 are built in M1. Each printer has a `format` setting:
@@ -393,6 +392,52 @@ but not between that blank start and label 1.
   continuous tape a label's length runs from its leading edge to its last ink,
   and content should start at the leading edge. With continuous paper off,
   the driver pads each label to about 40 mm.
+
+**D14. Continuous rolls: a label as long as it needs to be.**
+A printer that cuts labels to length (tape, a continuous roll) lists each roll
+as a size at its nominal full length: the 420P's 12 mm tape is
+`custom_12.14x1411.11mm`, and it is the queue's default media. Nothing may
+ever print at that length.
+- **Finding the rolls.** Such a printer also lists a size whose `y-dimension`
+  is a range, in `media-col-database` or `media-size-supported`: the custom
+  lengths it takes. A fixed size as long as that range's upper bound is a roll.
+  Its media item has `continuous: true` and `min_height_mm` (the range's lower
+  bound), is named by its width ("12.1 mm continuous"), and takes its margins
+  at the two ends from the range's entry (a custom size's margins) and across
+  the roll from its own. `height_mm` stays the nominal length, as the longest
+  label.
+- **Printing.** On a continuous media item the bitmap must be the roll's width
+  and may be any length from `min_height_mm` to `height_mm`. The job names a
+  custom size of the bitmap's own length (`custom_12.14x23.99mm_…`, or the
+  same in `media-col`), never the roll's. The request still names the roll's
+  keyword, which is also what `loaded_media` remembers: changing the length
+  is not changing the roll. The reply's `media_sent` is the size the printer
+  was told.
+- **Test prints.** A calibration or pixel test label on a roll is 40 mm long
+  (or the shortest the printer takes). On a fixed size longer than 500 mm,
+  which is a roll the printer gave no length range for, the test print is
+  refused (`media_too_long`).
+- **Templates.** `media.continuous: { along, length }` marks a label for a
+  roll. `along` is the side of the design that runs along the roll (`width`
+  or `height`); the other side is the roll's width, and a printer's roll of
+  that width (within 0.5 mm) is its media. A label without `continuous` never
+  matches a roll, so a template sized to a whole roll cannot print.
+  `length` is `fixed` (the stored size along the roll) or `auto`: from the
+  start of the label to the far edge of its last object, plus the gap the
+  first object leaves at the start, so the objects sit in the middle; 40 mm
+  with no objects. The length is held to what the printer takes. With `auto`
+  the stored size along the roll is only the length at the last save.
+  The length comes from the objects' frames, not from their ink, so every
+  label of a batch has the same length and they still go as one job (D12).
+- **Editor.** A roll is offered in the label size list; a new label on a
+  printer whose default media is a roll is an automatic-length label along
+  it. The Label panel has Length (Automatic, or Fixed with a number) and the
+  orientation reads "Along the roll" or "Across the roll". The label takes
+  its new length when a drag ends, not under the pointer.
+- **Not yet checked on hardware:** that the 420P's CUPS queue maps the custom
+  size in `media` to its PPD's custom page size. If it does not, labels print
+  at the queue's default page size, which with continuous paper on is still
+  cut after the last ink (D13).
 
 ## 4. Template format (v1)
 

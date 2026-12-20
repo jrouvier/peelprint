@@ -10,7 +10,7 @@ import pytest
 import peelprint
 from peelprint.__main__ import main
 from peelprint.server import verify_password
-from tests.fakeipp import DYMO_PATH
+from tests.fakeipp import DYMO_PATH, TAPE_PATH
 
 
 def test_version(capsys):
@@ -47,7 +47,8 @@ def test_discover_lists_cups_queues_as_config(fake, capsys):
     out = capsys.readouterr().out
     assert "# DYMO LabelWriter 450 Turbo (DYMO LabelWriter 450 Turbo), idle" in out
     # The output is a valid config.toml fragment pointing back at the host that was asked.
-    (printer,) = tomllib.loads(out)["printer"]
+    printer, tape = tomllib.loads(out)["printer"]
+    assert tape["uri"] == fake.uri(TAPE_PATH)
     assert printer == {
         "id": "dymo-lw450t",
         "name": "DYMO LabelWriter 450 Turbo",

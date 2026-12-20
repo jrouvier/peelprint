@@ -6,6 +6,7 @@ import { api, ApiError, withRetry } from './api.js';
 import { Editor, imageCache, prepareResources } from './editor.js';
 import {
   newTemplate, loadTemplate, serializeTemplate, validateTemplate, clone, orientationOf, OBJECT_TYPES, addFonts,
+  isContinuous, continuousLength, syncContinuousSize, EMPTY_CONTINUOUS_MM,
 } from './model.js';
 import { renderDetailed } from './render.js';
 import { checkVariables } from './vars.js';
@@ -247,8 +248,10 @@ class App extends EventTarget {
   mediaChoices() {
     const caps = this.printer?.capabilities;
     if (caps) {
-      return caps.media.filter((m) => m.height_mm <= 1000).map((m) => ({
+      // A size over a metre that is not a roll cannot be cut to length: not offered.
+      return caps.media.filter((m) => m.continuous || m.height_mm <= 1000).map((m) => ({
         id: m.keyword, name: m.name, stock: m.stock, width_mm: m.width_mm, height_mm: m.height_mm, catalog: Boolean(m.stock),
+        continuous: Boolean(m.continuous),
       }));
     }
     return this.stock.filter((s) => s.length === 'fixed' && s.height_mm).map((s) => ({
@@ -312,11 +315,27 @@ class App extends EventTarget {
 
   /** Put the template on a label size (page-orientation mm), keeping its orientation. */
   setMedia(choice) {
+    if (choice.continuous) {
+      // A roll: the label keeps its length (and how it is set) if it had
+      // one, and is otherwise as long as its objects need (D14).
+      this.editor.edit((t) => {
+        const was = isContinuous(t) ? t.media.continuous : null;
+        const along = was ? was.along : t.orientation === 'portrait' ? 'height' : 'width';
+        const length = was ? continuousLength(t) : EMPTY_CONTINUOUS_MM;
+        t.media = {
+          width_mm: along === 'width' ? length : choice.width_mm, height_mm: along === 'width' ? choice.width_mm : length,
+          stock: choice.stock ?? null, continuous: { along, length: was?.length ?? 'auto' },
+        };
+        t.orientation = along === 'width' ? 'landscape' : 'portrait';
+      });
+      return;
+    }
     const long = Math.max(choice.width_mm, choice.height_mm);
     const short = Math.min(choice.width_mm, choice.height_mm);
     const portrait = this.template.orientation === 'portrait';
     this.editor.edit((t) => {
-      t.media = { ...t.media, width_mm: portrait ? short : long, height_mm: portrait ? long : short, stock: choice.stock ?? null };
+      const { continuous, ...media } = t.media;
+      t.media = { ...media, width_mm: portrait ? short : long, height_mm: portrait ? long : short, stock: choice.stock ?? null };
       t.orientation = orientationOf(t.media.width_mm, t.media.height_mm);
       if (portrait && long !== short) t.orientation = 'portrait';
     });
@@ -325,9 +344,28 @@ class App extends EventTarget {
   setOrientation(orientation) {
     this.editor.edit((t) => {
       const { width_mm: w, height_mm: h } = t.media;
-      if (orientationOf(w, h) !== orientation && w !== h) t.media = { ...t.media, width_mm: h, height_mm: w };
+      if (isContinuous(t)) {
+        // On a roll, landscape runs along it and portrait across it.
+        const along = orientation === 'portrait' ? 'height' : 'width';
+        if (along !== t.media.continuous.along) {
+          t.media = { ...t.media, width_mm: h, height_mm: w, continuous: { ...t.media.continuous, along } };
+        }
+      } else if (orientationOf(w, h) !== orientation && w !== h) t.media = { ...t.media, width_mm: h, height_mm: w };
       t.orientation = orientation;
     });
+  }
+
+  /** Set how a roll label's length is decided: 'auto', or 'fixed' at `mm` (default: its length now). */
+  setContinuousLength(mode, mm = null) {
+    this.editor.edit((t) => {
+      if (!isContinuous(t)) return;
+      const along = t.media.continuous.along;
+      const length = mm ?? this.geo?.continuous?.lengthMm ?? continuousLength(t);
+      t.media = {
+        ...t.media, continuous: { ...t.media.continuous, length: mode },
+        ...(mode === 'fixed' ? { [along === 'width' ? 'width_mm' : 'height_mm']: length } : {}),
+      };
+    }, { coalesce: mm === null ? null : 'continuous-length' });
   }
 
   // -- documents ---------------------------------------------------------
@@ -383,6 +421,13 @@ class App extends EventTarget {
     let name = 'Untitled label';
     for (let i = 2; taken.has(name); i++) name = `Untitled label ${i}`;
     if (!item) return newTemplate({ name });
+    if (item.continuous) {
+      // A roll: an automatic-length label along it.
+      const t = newTemplate({ name, stock: item.stock, width_mm: EMPTY_CONTINUOUS_MM, height_mm: item.width_mm });
+      t.media.continuous = { along: 'width', length: 'auto' };
+      t.orientation = 'landscape';
+      return t;
+    }
     return newTemplate({
       name, stock: item.stock,
       width_mm: Math.max(item.width_mm, item.height_mm), height_mm: Math.min(item.width_mm, item.height_mm),
@@ -1193,10 +1238,21 @@ class App extends EventTarget {
     mountPanel(this);
     mountStage(this);
 
-    this.editor.addEventListener('change', () => {
+    // An automatic-length label's stored size follows its objects, so what
+    // is saved (and listed) is the size it last had.
+    this.editor.normalize = syncContinuousSize;
+    this.editor.addEventListener('change', (e) => {
       // A media or orientation edit (and undoing one) changes the geometry.
+      // So does moving an object on an automatic-length label; the label
+      // takes its new length when the drag ends, not under the pointer.
       const t = this.template;
-      const key = `${t.media.width_mm}x${t.media.height_mm}:${t.media.stock}:${JSON.stringify(t.variables)}`;
+      const roll = isContinuous(t);
+      if (roll && e.detail?.live) {
+        this.emit('change');
+        return;
+      }
+      const size = roll ? `${JSON.stringify(t.media.continuous)}:${continuousLength(t)}:` : '';
+      const key = `${size}${t.media.width_mm}x${t.media.height_mm}:${t.media.stock}:${JSON.stringify(t.variables)}`;
       if (key !== this.envKey) {
         this.envKey = key;
         this.updateEnvironment();

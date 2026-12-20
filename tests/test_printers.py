@@ -186,6 +186,8 @@ def test_dymo_media_are_matched_and_measured(dymo):
         "margins_mm": {"top": 5.84, "right": 1.02, "bottom": 1.52, "left": 1.52},
         "width_px": 329,
         "height_px": 1050,
+        "continuous": False,
+        "min_height_mm": None,
     }
     assert media["custom_58.76x101.6mm_58.76x101.6mm"]["stock"] == "dymo-30256"
     assert media["custom_54.02x100.84mm_54.02x100.84mm"]["stock"] == "dymo-30323"

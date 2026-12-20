@@ -237,6 +237,41 @@ def _media_database(attrs: dict[str, list]) -> list[dict]:
     return out
 
 
+def _length_range(attrs: dict[str, list]) -> dict | None:
+    """The range of lengths the printer takes on continuous media, or None.
+
+    A printer that prints custom lengths lists a size whose ``y-dimension``
+    is a range. ``{"min": .., "max": .., "margins": ..}`` in hundredths of a
+    millimetre; the margins are those of a custom size, when given.
+    """
+    for name in ("media-col-database", "media-size-supported"):
+        for col in attrs.get(name, []):
+            if not isinstance(col, dict):
+                continue
+            size = _first(col, "media-size") if name == "media-col-database" else col
+            y = _first(size, "y-dimension") if isinstance(size, dict) else None
+            if not isinstance(y, IntRange) or not 0 < y.lower < y.upper:
+                continue
+            margins = {}
+            for side in ("top", "right", "bottom", "left"):
+                value = _first(col, f"media-{side}-margin")
+                if isinstance(value, int) and not isinstance(value, bool):
+                    margins[side] = value
+            return {
+                "min": y.lower,
+                "max": y.upper,
+                "margins": margins if len(margins) == 4 else None,
+            }
+    return None
+
+
+def custom_media_keyword(width: int, height: int) -> str:
+    """The PWG self-describing name of a custom size, in hundredths of a millimetre."""
+    size = f"{width / 100:.2f}".rstrip("0").rstrip(".") + "x"
+    size += f"{height / 100:.2f}".rstrip("0").rstrip(".") + "mm"
+    return f"custom_{size}_{size}"
+
+
 def _mm(hundredths: int) -> float:
     return round(hundredths / 100.0, 2)
 
@@ -260,6 +295,7 @@ def parse_capabilities(attrs: dict[str, list], catalog: Catalog) -> dict:
         resolutions = [resolution_default]
 
     database = _media_database(attrs)
+    lengths = _length_range(attrs)
     media = []
     seen = set()
     for keyword in _strings(attrs, "media-supported"):
@@ -283,7 +319,14 @@ def parse_capabilities(attrs: dict[str, list], catalog: Catalog) -> dict:
             width, height = row["x"], row["y"]
             if row["margins"]:
                 margins = {side: _mm(value) for side, value in row["margins"].items()}
-        matches = catalog.match(width / 100, height / 100, make_and_model)
+        # A size as long as the longest custom length is not a label: it is
+        # a continuous roll at its nominal full length (D14). A label on it
+        # is sent as a custom size, with a custom size's margins at its ends.
+        continuous = lengths is not None and abs(height - lengths["max"]) <= _DATABASE_TOLERANCE
+        if continuous and margins and lengths["margins"]:
+            margins["top"] = _mm(lengths["margins"]["top"])
+            margins["bottom"] = _mm(lengths["margins"]["bottom"])
+        matches = [] if continuous else catalog.match(width / 100, height / 100, make_and_model)
         item = {
             "keyword": keyword,
             "width_mm": _mm(width),
@@ -294,7 +337,12 @@ def parse_capabilities(attrs: dict[str, list], catalog: Catalog) -> dict:
             "margins_mm": margins,
             "width_px": None,
             "height_px": None,
+            "continuous": continuous,
+            #: The shortest label a continuous roll takes; None for a fixed size.
+            "min_height_mm": _mm(lengths["min"]) if continuous else None,
         }
+        if continuous:
+            item["name"] = f"{width / 100:.1f} mm continuous"
         if resolution_default:
             item["width_px"] = round(width / 2540 * resolution_default["x"])
             item["height_px"] = round(height / 2540 * resolution_default["y"])
@@ -826,6 +874,15 @@ class PrinterRegistry:
         for page in pages:
             _check_bitmap(page, width_px, height_px, encoding)
         _check_size(item, width_px, height_px, resolution)
+        if item["continuous"]:
+            # A label on a continuous roll is as long as its bitmap: the
+            # printer is told a custom size of that length, never the roll's.
+            length = round(height_px / resolution["y"] * 2540)
+            item = {
+                **item,
+                "height_mm": _mm(length),
+                "keyword": custom_media_keyword(round(item["width_mm"] * 100), length),
+            }
         requested = {"copies": copies, "pages": len(pages)}
 
         # A blank first page, so a printer that feeds tape before a job's
@@ -868,7 +925,7 @@ class PrinterRegistry:
                 dpi_x=resolution["x"],
                 dpi_y=resolution["y"],
                 raster_type=raster_type,
-                page_size_name=media,
+                page_size_name=item["keyword"],
             )
 
         attributes = self._job_attributes(
@@ -905,6 +962,9 @@ class PrinterRegistry:
             "raster_type": raster_type,
             "document_bytes": len(document),
             "media": media,
+            # What the printer was told: on a continuous roll, a custom size
+            # of the label's own length.
+            "media_sent": item["keyword"],
             # As asked for; with a lead-in page the job holds one more page,
             # and the copies are sent as pages.
             **requested,
@@ -1030,12 +1090,31 @@ def _check_size(media_item: dict, width_px: int, height_px: int, resolution: dic
     """Refuse a bitmap that does not fit the media at this resolution.
 
     The usual cause is a bitmap that was not rotated into page orientation,
-    which would otherwise print clipped or scaled.
+    which would otherwise print clipped or scaled. On a continuous roll the
+    width must fit, and the length may be anything the printer takes.
     """
     want_w = media_item["width_mm"] / 25.4 * resolution["x"]
     want_h = media_item["height_mm"] / 25.4 * resolution["y"]
     slack_w = max(2.0, resolution["x"] / 25.4)  # one millimetre, at least two pixels
     slack_h = max(2.0, resolution["y"] / 25.4)
+    if media_item["continuous"]:
+        least = media_item["min_height_mm"] / 25.4 * resolution["y"]
+        if abs(width_px - want_w) > slack_w:
+            raise PrintRequestError(
+                "bitmap_size_mismatch",
+                f"bitmap is {width_px} px wide but the continuous media "
+                f"{media_item['keyword']!r} is {round(want_w)} px wide at "
+                f"{_dpi_text(resolution)}. It must be in page orientation, with its length "
+                "along the feed (see feed_rotation).",
+            )
+        if not least - slack_h <= height_px <= want_h + slack_h:
+            raise PrintRequestError(
+                "bitmap_size_mismatch",
+                f"a label on {media_item['keyword']!r} must be from "
+                f"{media_item['min_height_mm']} to {media_item['height_mm']} mm long, not "
+                f"{height_px / resolution['y'] * 25.4:.1f} mm",
+            )
+        return
     if abs(width_px - want_w) <= slack_w and abs(height_px - want_h) <= slack_h:
         return
     hint = ""

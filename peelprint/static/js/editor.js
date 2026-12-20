@@ -254,6 +254,9 @@ export class Editor extends EventTarget {
   }
 
   afterChange(user) {
+    // The owner may keep derived parts of the template in step with an edit
+    // (an automatic-length label's stored size); a loaded one is left as it is.
+    if (user && this.template) this.normalize?.(this.template);
     this.invalidate(true);
     this.loadResources();
     this.emit('change', { user });

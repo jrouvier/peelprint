@@ -64,6 +64,10 @@ MAX_TEMPLATE_BYTES = 1024 * 1024
 DEFAULT_BODY_BYTES = 64 * 1024
 MAX_PRINT_BODY_BYTES = 4 * 1024 * 1024
 MAX_ASSET_BODY_BYTES = 7 * 1024 * 1024
+#: How long a calibration or pixel test label is on a continuous roll.
+TEST_LABEL_MM = 40.0
+#: A fixed size longer than this is a roll, not a label: no test print on it.
+MAX_TEST_LABEL_MM = 500.0
 #: Adding to the print queue carries template snapshots (each at most 1 MB).
 MAX_QUEUE_BODY_BYTES = 8 * 1024 * 1024
 #: Which way the calibration arrow points, seen with the label held in design
@@ -568,8 +572,19 @@ def calibrate(app: App, req: Request, printer: str) -> Response:
         )
     override = _format_override(body)
     fmt = choose_format(override or settings["format"], capabilities["formats"], entry.name)
+    # A continuous roll is listed at its full length, which is never printed:
+    # the test label takes a short piece of it (D14).
+    length_mm = item["height_mm"]
+    if item["continuous"]:
+        length_mm = min(max(TEST_LABEL_MM, item["min_height_mm"]), item["height_mm"])
+    elif length_mm > MAX_TEST_LABEL_MM:
+        raise PrintRequestError(
+            "media_too_long",
+            f"{item['name']} is {length_mm / 1000:.1f} m long, which is a whole roll, "
+            "not a label. Choose a shorter label size for the test print.",
+        )
     width_px = max(1, round(item["width_mm"] / 25.4 * resolution["x"]))
-    height_px = max(1, round(item["height_mm"] / 25.4 * resolution["y"]))
+    height_px = max(1, round(length_mm / 25.4 * resolution["y"]))
     if width_px * height_px > 64_000_000:
         raise PrintRequestError("bitmap_invalid", f"media {media!r} is too large for a test label")
 

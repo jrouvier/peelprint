@@ -210,6 +210,7 @@ def test_print_pdf_to_a_cups_queue(client, fake):
         "raster_type": None,
         "document_bytes": result["document_bytes"],
         "media": ADDRESS,
+        "media_sent": ADDRESS,
         "copies": 3,
         "pages": 1,
         "lead_in_page": False,

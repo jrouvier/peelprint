@@ -7,7 +7,7 @@ import {
 } from './dom.js';
 import {
   FONTS, SYMBOLOGIES, TEXT_FIT, IMAGE_FIT, DITHER_METHODS, QR_ECC, VARIABLE_KEY_RE, BUILTIN_VARIABLES,
-  withDefaults, rotateObject, pxToMm,
+  withDefaults, rotateObject, pxToMm, isContinuous,
 } from '../model.js';
 import { TOOLS, describeObject } from './rail.js';
 import { toast } from './dom.js';
@@ -381,9 +381,33 @@ export function mountPanel(app) {
     const t = app.template;
     root.append(h('header.panel-head', icon('file', 18), h('h2', 'Label')));
 
-    const orient = segmented([{ value: 'landscape', label: 'Landscape' }, { value: 'portrait', label: 'Portrait' }],
-      t.media.width_mm >= t.media.height_mm ? 'landscape' : 'portrait', (v) => app.setOrientation(v), { label: 'Orientation' });
-    orient.querySelectorAll('input').forEach((i) => { i.dataset.fkey = `orient-${i.value}`; i.disabled = disabled() || t.media.width_mm === t.media.height_mm; });
+    // On a roll the orientation is the side that runs along it, whatever
+    // shape the label has at its present length.
+    const roll = isContinuous(t) ? t.media.continuous : null;
+    const landscape = roll ? roll.along !== 'height' : t.media.width_mm >= t.media.height_mm;
+    const orient = segmented([{ value: 'landscape', label: roll ? 'Along the roll' : 'Landscape' }, { value: 'portrait', label: roll ? 'Across the roll' : 'Portrait' }],
+      landscape ? 'landscape' : 'portrait', (v) => app.setOrientation(v), { label: 'Orientation' });
+    orient.querySelectorAll('input').forEach((i) => { i.dataset.fkey = `orient-${i.value}`; i.disabled = disabled() || (!roll && t.media.width_mm === t.media.height_mm); });
+
+    // Length of a label on a roll: as long as its objects need, or fixed (D14).
+    let length = null;
+    if (roll) {
+      const auto = roll.length !== 'fixed';
+      const g = app.geo.continuous;
+      const mode = segmented([{ value: 'auto', label: 'Automatic' }, { value: 'fixed', label: 'Fixed' }],
+        auto ? 'auto' : 'fixed', (v) => app.setContinuousLength(v), { label: 'Label length' });
+      mode.querySelectorAll('input').forEach((i) => { i.dataset.fkey = `length-${i.value}`; i.disabled = disabled(); });
+      const mm = numberInput(g?.lengthMm ?? 0, (v) => app.setContinuousLength('fixed', v),
+        { min: g?.minMm ?? 1, max: g?.maxMm ?? 5000, step: 1, decimals: 1, unit: 'mm', label: 'Label length in millimetres' });
+      mm.input.dataset.fkey = 'length-mm';
+      mm.input.disabled = disabled() || auto;
+      refreshers.push(() => { if (app.geo.continuous) mm.set(app.geo.continuous.lengthMm); });
+      length = field('Length', h('div.field-row.choice-num', mode, mm), {
+        hint: auto
+          ? 'As long as the objects need: the label ends as far after the last object as the first one is from the start.'
+          : 'The label is this long, whatever is on it.',
+      });
+    }
     const shape = select([['rect', 'Rectangle'], ['rounded', 'Rounded corners'], ['ellipse', 'Ellipse']], t.shape ?? 'rect', (v) => ed.edit((tt) => { tt.shape = v; }));
     refreshers.push(() => { if (document.activeElement !== shape) shape.value = app.template.shape ?? 'rect'; });
     const facts = h('dl.facts');
@@ -404,6 +428,7 @@ export function mountPanel(app) {
     });
     root.append(section(null,
       field('Orientation', orient),
+      length,
       field('Shape', keyed(shape, 'shape'), { hint: 'Only affects the outline and where the picture is clipped.' }),
       facts));
 

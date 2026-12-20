@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { test, expect } from '../lib/test.mjs';
 import {
   DYMO_URI, ensureDymo, putTemplate, getJSON, uploadAsset, lastJobId, waitForJobs, jobFile, jobPageFile,
-  readPdf, openApp, appUploadPBM, toast, logoPng,
+  readPdf, openApp, appUploadPBM, toast, logoPng, forgetLoadedMedia,
 } from '../lib/app.mjs';
 import { parsePBM } from '../lib/pbm.mjs';
 import { decodeAll } from '../lib/zxing.mjs';
@@ -144,6 +144,72 @@ test('printer settings: the queue’s driver options and the lead-in page (D13)'
   } finally {
     await ensureDymo(request, { options: null, lead_in_page: null });
   }
+});
+
+test('a tape roll: the label is as long as its objects or a fixed length, and test prints are short (D14)', async ({ page, request }) => {
+  forgetLoadedMedia();
+  await request.put('/api/printers/tape/settings', { data: { format: 'pdf', feed_rotation: 90 } });
+  await openApp(page);
+  await page.getByRole('button', { name: /^Printer: DYMO/ }).click();
+  await page.getByRole('menuitemradio', { name: /Tape label maker/ }).click();
+  await expect(page.getByRole('button', { name: /^Printer: Tape/ })).toBeVisible();
+
+  // The printer's default "size" is the whole 1.4 m roll: a new label on it
+  // is an automatic-length label, 40 mm while it is empty.
+  await page.getByRole('button', { name: 'New label' }).click();
+  await expect(page.getByRole('button', { name: /^Label: 12\.1 mm continuous/ })).toBeVisible();
+  const panel = page.getByRole('complementary', { name: 'Properties' });
+  await expect(panel.getByRole('radio', { name: 'Automatic' })).toBeChecked();
+  const length = panel.getByRole('textbox', { name: 'Label length in millimetres' });
+  await expect(length).toBeDisabled();
+  await expect(length).toHaveValue('40');
+  await expect(panel.getByRole('radio', { name: 'Along the roll' })).toBeChecked();
+
+  // One box from 2 to 22 mm: the label ends 2 mm after it.
+  await page.evaluate(async () => {
+    const { app } = await import('/js/main.js');
+    app.editor.edit((t) => { t.objects.push({ id: 'b1', type: 'rect', x: 2, y: 3.5, w: 20, h: 5, fill: true }); });
+  });
+  await expect(length).toHaveValue('24');
+  await expect(panel.getByText('24 × 12.1 mm')).toBeVisible();
+
+  // Printed as a custom size of that length (170 dots at 180 dpi), not the roll.
+  let since = lastJobId();
+  await topbarPrint(page).click();
+  let [job] = await waitForJobs(since, 1);
+  expect(job.attributes.media).toEqual(['custom_12.14x23.99mm_12.14x23.99mm']);
+  let pdf = readPdf(jobFile(job, 'pdf'));
+  expect([pdf.width, pdf.height]).toEqual([86, 170]);
+
+  // A fixed length, whatever is on the label.
+  await panel.getByRole('radio', { name: 'Fixed' }).check();
+  await expect(length).toBeEnabled();
+  await length.fill('30');
+  await length.press('Enter');
+  await expect(panel.getByText('30 × 12.1 mm')).toBeVisible();
+  since = lastJobId();
+  await topbarPrint(page).click();
+  [job] = await waitForJobs(since, 1);
+  expect(job.attributes.media).toEqual(['custom_12.14x30.06mm_12.14x30.06mm']);
+  pdf = readPdf(jobFile(job, 'pdf'));
+  expect([pdf.width, pdf.height]).toEqual([86, 213]);
+
+  // Back to automatic, across the roll: the box's 3.5 to 8.5 mm now counts.
+  await panel.getByRole('radio', { name: 'Automatic' }).check();
+  await panel.getByRole('radio', { name: 'Across the roll' }).check();
+  await expect(length).toHaveValue('12');
+  await expect(panel.getByText('12.1 × 12 mm')).toBeVisible();
+
+  // A test print on the roll is a short label, not 1.4 m of tape.
+  since = lastJobId();
+  await page.getByRole('button', { name: /^Printer: Tape/ }).click();
+  await page.getByRole('menuitem', { name: /Printer settings/ }).click();
+  const settings = page.getByRole('dialog', { name: 'Printer settings' });
+  await settings.getByRole('button', { name: 'Print pixel test' }).click();
+  [job] = await waitForJobs(since, 1);
+  expect(job.attributes.media).toEqual(['custom_12.14x39.93mm_12.14x39.93mm']);
+  pdf = readPdf(jobFile(job, 'pdf'));
+  expect([pdf.width, pdf.height]).toEqual([86, 283]);
 });
 
 test('create a template with one of each object type, save, reload, reopen', async ({ page, request }) => {

@@ -39,6 +39,12 @@ top-left corner of the label as you read it.
   template with a newer version than it understands.
 - `shape` is `rect`, `rounded` or `ellipse`. `orientation` is `landscape` or
   `portrait`.
+- A label for a [continuous roll](printers.md#tape-and-continuous-rolls) has
+  `"continuous": { "along": "width", "length": "auto" }` in `media`. `along`
+  is the side of the design that runs along the roll, `width` or `height`;
+  the other side is the roll's width. `length` is `auto` (as long as the
+  objects need; the stored size along the roll is then only the length at the
+  last save) or `fixed` (the stored size).
 - Object types are `text`, `barcode`, `qr`, `image`, `icon`, `rect`, `line`
   and `ellipse`. Every object needs a unique `id`, `x` and `y`, and `w` and `h`
   (a `line` has `x2` and `y2` instead). `rotate` is 0, 90, 180 or 270.
