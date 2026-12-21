@@ -735,7 +735,14 @@ test('label sizes: starred and recently printed sizes lead the list; New starts 
   await openApp(page);
   await openTemplate(page, 'Pantry jar');
 
-  // Print once, so this size is the most recently printed one.
+  // Print once, so this size is the most recently printed one. The list of
+  // prints reaches the page a moment after the label reaches the printer, and
+  // here it is held back so the size list is certainly open before it does:
+  // an open list has to take the new order up.
+  await page.route('**/api/history*', async (route) => {
+    await new Promise((done) => setTimeout(done, 700));
+    await route.continue();
+  });
   const since = lastJobId();
   await topbarPrint(page).click();
   const form = page.getByRole('dialog', { name: 'Print “Pantry jar”' });

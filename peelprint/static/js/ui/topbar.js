@@ -61,7 +61,9 @@ function openMediaPicker(app, anchor) {
       },
     }, icon(on ? 'star-fill' : 'star', 14));
   };
+  let shownRecent = '';
   const fill = () => {
+    shownRecent = app.recentMedia().join('\n');
     const q = search.value.trim().toLowerCase().replace(/[×*]/g, 'x').replace(/\s+/g, ' ');
     const match = (c) => {
       if (!q) return true;
@@ -113,7 +115,13 @@ function openMediaPicker(app, anchor) {
   });
   const note = app.printer?.capabilities ? null
     : h('div.media-note', app.printer ? 'The printer is offline. Showing the label stock catalog.' : 'No printer yet. Showing the label stock catalog.');
-  pop = popover(anchor, h('div.media-picker', search, note, hint, list), { className: 'media-popover' });
+  // The list of prints arrives a moment after a print is sent: a list opened
+  // in between is drawn again when its "Recently printed" group has changed.
+  const onPrinted = () => { if (app.recentMedia().join('\n') !== shownRecent) fill(); };
+  app.addEventListener('printedmedia', onPrinted);
+  pop = popover(anchor, h('div.media-picker', search, note, hint, list), {
+    className: 'media-popover', onClose: () => app.removeEventListener('printedmedia', onPrinted),
+  });
   fill();
   search.focus();
 }

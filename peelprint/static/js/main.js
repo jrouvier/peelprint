@@ -302,6 +302,8 @@ class App extends EventTarget {
   async loadPrintedMedia() {
     try {
       this.printedMedia = (await api.history(200)).filter((e) => e.media).map((e) => ({ printer: e.printer, media: e.media }));
+      // An open size list shows the new order (topbar.js).
+      this.emit('printedmedia');
     } catch { /* the size list just has no "recently printed" group */ }
   }
 
